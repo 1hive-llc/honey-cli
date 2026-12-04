@@ -65,12 +65,14 @@ export async function requestExternalSignature(request: SignerRequest, options: 
   const endpoint = `${base}/v1/sign`;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   const tokenFile = options.tokenFile ?? process.env.HONEY_SIGNER_TOKEN_FILE;
+  let token: string | undefined;
   if (tokenFile) {
     const url = URL.parse(endpoint);
     if (!url || url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopbackHost(url.hostname)))) {
       throw new Error('Signer bearer authentication requires HTTPS or loopback HTTP without URL credentials.');
     }
-    headers.authorization = `Bearer ${await readSignerToken(tokenFile)}`;
+    token = await readSignerToken(tokenFile);
+    headers.authorization = `Bearer ${token}`;
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -83,8 +85,15 @@ export async function requestExternalSignature(request: SignerRequest, options: 
       signal: controller.signal
     });
     const text = await response.text();
-    if (!response.ok) throw new Error(`Signer endpoint ${redactedEndpoint(endpoint)} returned HTTP ${response.status}: ${text.slice(0, 200)}`);
-    return parseSignerResponse(text, request.requestId);
+    if (!response.ok) {
+      const detail = token ? '' : `: ${text.slice(0, 200)}`;
+      throw new Error(`Signer endpoint ${redactedEndpoint(endpoint)} returned HTTP ${response.status}${detail}`);
+    }
+    const parsed = parseSignerResponse(text, request.requestId);
+    if (token && Object.values(parsed).some(value => typeof value === 'string' && value.includes(token))) {
+      throw new Error('Signer response contained an authentication credential.');
+    }
+    return parsed;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error(`Signer endpoint ${redactedEndpoint(endpoint)} timed out.`);
     throw error;

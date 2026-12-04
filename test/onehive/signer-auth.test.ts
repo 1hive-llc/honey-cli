@@ -88,4 +88,19 @@ describe('signer v1 transport authentication', () => {
     await expect(requestExternalSignature(request, { tokenFile, url: 'http://signer.example.invalid', fetchImpl })).rejects.toThrow('requires HTTPS');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps an echoed bearer token out of client errors', async () => {
+    const { tokenFile } = await fixture();
+    const request = { version: 1, requestId: 'request-1' } as SignerRequest;
+    const url = 'https://signer.example.invalid';
+    const response = await requestExternalSignature(request, {
+      url, tokenFile, fetchImpl: async () => new Response(token, { status: 500 })
+    }).catch(error => error);
+    expect(response.message).toContain('HTTP 500');
+    expect(response.message).not.toContain(token);
+    await expect(requestExternalSignature(request, {
+      url, tokenFile,
+      fetchImpl: async () => Response.json({ version: 1, requestId: 'request-1', status: 'rejected', message: token })
+    })).rejects.toThrow('contained an authentication credential');
+  });
 });
