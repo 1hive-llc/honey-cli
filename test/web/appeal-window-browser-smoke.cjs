@@ -26,15 +26,15 @@ const { chromium } = require('playwright');
     await page.goto(url);
     const methods=[];
     page.on('request',r=>methods.push(r.method()));
-    await page.getByRole('button',{name:'Kleros cases'}).click();
+    await page.getByRole('button',{name:'Disputes'}).click();
     await page.getByRole('button',{name:'Details for Conviction proposal #21'}).click();
     await page.getByRole('button',{name:'Load appeal window'}).click();
     await page.getByText('Appeal end (exclusive)',{exact:true}).waitFor();
     await page.getByText('Read only. This browser cannot fund an appeal or claim a reward.',{exact:true}).waitFor();
     await page.getByText('One choice fully funded; no new round yet from this window.',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Load settlement receipt'}).click();
-    await page.getByText('Only the initial court round is recorded.',{exact:true}).waitFor();
-    await page.getByText('This receipt does not verify appeal-backer withdrawals or juror reward claims.',{exact:true}).waitFor();
+    await page.getByText('Only the initial dispute round is recorded.',{exact:true}).waitFor();
+    await page.getByText('This receipt does not verify appeal-backer withdrawals or Keeper reward claims.',{exact:true}).waitFor();
     if (process.env.HONEY_DEMO_APPEAL==='other-token') {
       await page.getByText('Fee amounts are not shown because the fee asset is unverified.',{exact:true}).waitFor();
       assert.equal(await page.getByText('Gross funding target',{exact:true}).count(),0);
