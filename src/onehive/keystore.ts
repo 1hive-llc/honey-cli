@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, stat, writeFile, chmod } from 'node:fs/promis
 import { join } from 'node:path';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import { readSecretFromTty } from './secret-input.js';
-import type { HexAddress, HexData } from './schemas.js';
+import type { HexAddress, HexData } from '@1hive/honey-sdk/onehive/schemas';
 
 const DEFAULT_KEYSTORE_DIR = '.pi/keystore';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChainClient, ContractReadRequest } from '../../src/onehive/clients/chain.js';
-import { previewDecisionVote } from '../../src/web/decision-preview.js';
+import { previewDecisionVote } from '../../src/web/preview.js';
 import { actor, profile } from '../../examples/governance/fixture.js';
 
 const input = { id: '0', account: actor, supports: false } as const;

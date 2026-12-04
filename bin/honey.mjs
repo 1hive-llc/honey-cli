@@ -10,6 +10,8 @@ if (isCourtRoute(args)) {
   const stdin = process.stdin.isTTY ? '' : readFileSync(0, 'utf8');
   process.exitCode = await runCourtCli(args, { stdin });
 } else {
+  const { config } = await import('dotenv');
+  config({ quiet: true });
   const { main } = await tsImport('../src/honey-cli.ts', import.meta.url);
   await main();
 }

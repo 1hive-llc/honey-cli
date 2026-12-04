@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ONEHIVE } from '../../src/onehive/addresses.js';
 import type { ChainClient, ContractReadRequest, ContractSimulationRequest } from '../../src/onehive/clients/chain.js';
 import { buildDecisionCastVotePreview, buildDecisionExecutePreview, buildDecisionNewVotePreview, readDecisionVote } from '../../src/onehive/tools/decision.js';
-import type { HexAddress, HexData, TxPreview } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 const from = '0x1111111111111111111111111111111111111111' as HexAddress;
 const zero = '0x0000000000000000000000000000000000000000' as HexAddress;

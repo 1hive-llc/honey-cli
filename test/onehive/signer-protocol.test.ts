@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HONEYSWAP } from '../../src/onehive/addresses.js';
 import { buildTxPreview } from '../../src/onehive/clients/tx.js';
 import { buildSignerRequest, previewHash, signerRequestSchema, signerResponseSchema } from '../../src/onehive/signer-protocol.js';
-import type { HexAddress, HexData } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData } from '@1hive/honey-sdk/onehive/schemas';
 
 const from = '0x1111111111111111111111111111111111111111' as HexAddress;
 
@@ -26,6 +26,12 @@ describe('signer protocol', () => {
 
     expect(() => signerRequestSchema.parse({ ...request, privateKey: '0xabc' })).toThrow(/privateKey|private-key|passphrase|mnemonic|seed|password/i);
     expect(() => signerRequestSchema.parse({ ...request, previewHash: '0'.repeat(64) })).toThrow(/previewHash/);
+  });
+
+  it('binds an approval to the action it funds', () => {
+    const preview = { ...tx(), fundingIntent: { kind: 'conviction.stake', proposalId: '1', amount: '10' } };
+    const request = buildSignerRequest({ requestId: 'request-4', tx: preview, confirmationPhrase: 'SUBMIT', preflight: { activeChainId: 31337, selector: { abiLockStatus: 'match', methodSelectorKnown: true, decodedMethodMatches: true }, checks: [] }, account: from });
+    expect(() => signerRequestSchema.parse({ ...request, tx: { ...request.tx, fundingIntent: { kind: 'conviction.stake', proposalId: '2', amount: '10' } } })).toThrow(/previewHash/);
   });
 
   it('validates signer responses', () => {

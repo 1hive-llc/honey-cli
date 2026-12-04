@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { publicEvidenceReference } from '../../src/web/public-reference.js';
+import { publicEvidenceReference } from '@1hive/honey-sdk/web/public-reference';
 
 it('accepts public labels and bare CID-shaped references without opening them', () => {
   expect(publicEvidenceReference('Exhibit A (orchard map), v2.')).toBe(true);

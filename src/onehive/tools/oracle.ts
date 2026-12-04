@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '../tool-types.js';
-import { notImplemented, type TxPreview } from '../schemas.js';
+import { notImplemented, type TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 export const oracleStatusTool: ToolDefinition<Record<string, never>, Record<string, unknown>> = {
   name: 'onehive_oracle_status',

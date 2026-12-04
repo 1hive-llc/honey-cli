@@ -1,6 +1,14 @@
-import { listGardenProposals, listGardens, lookupGardenUser, type GardenProposalSummary, type GardenSummary, type GardenUserSummary } from '../clients/garden.js';
+import {
+  gardensOptions,
+  listGardenProposals,
+  listGardens,
+  lookupGardenUser,
+  type GardenProposalSummary,
+  type GardenSummary,
+  type GardenUserSummary
+} from '../clients/garden.js';
 import type { ToolDefinition } from '../tool-types.js';
-import { addressPattern, fail, ok, type ChainId, type HexAddress } from '../schemas.js';
+import { addressPattern, fail, ok, type ChainId, type HexAddress } from '@1hive/honey-sdk/onehive/schemas';
 
 export type GardenListInput = {
   network: ChainId;
@@ -48,7 +56,7 @@ export const gardenListTool: ToolDefinition<GardenListInput, GardenSummary[]> = 
   },
   async handler(input) {
     try {
-      const result = await listGardens(input);
+      const result = await listGardens(input, gardensOptions(input.network));
       return ok(result.data, result.warnings);
     } catch (error) {
       return fail('gardens_list_failed', `Failed to list Gardens: ${errorMessage(error)}`, undefined, true);
@@ -76,7 +84,7 @@ export const gardenProposalsTool: ToolDefinition<GardenProposalsInput, GardenPro
   },
   async handler(input) {
     try {
-      const result = await listGardenProposals(input);
+      const result = await listGardenProposals(input, gardensOptions(input.network));
       return ok(result.data, result.warnings);
     } catch (error) {
       return fail('garden_proposals_failed', `Failed to fetch Garden proposals: ${errorMessage(error)}`, undefined, true);
@@ -98,7 +106,7 @@ export const gardenUserTool: ToolDefinition<GardenUserInput, GardenUserSummary |
   },
   async handler(input) {
     try {
-      const result = await lookupGardenUser(input);
+      const result = await lookupGardenUser(input, gardensOptions(input.network));
       return ok(result.data, result.warnings);
     } catch (error) {
       return fail('garden_user_failed', `Failed to lookup Gardens user: ${errorMessage(error)}`, undefined, true);

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { HexAddress, TxPreview } from './schemas.js';
+import type { HexAddress, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 export const SIGNER_PROTOCOL_VERSION = 1 as const;
 const SECRET_FIELD_RE = /(?:privateKey|private_key|passphrase|password|mnemonic|seed)/i;
@@ -13,8 +13,8 @@ export function sha256Hex(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-export function previewHash(tx: Pick<TxPreview, 'chainId' | 'from' | 'to' | 'value' | 'data' | 'decoded'>): string {
-  return sha256Hex(stableJson({ chainId: tx.chainId, from: tx.from, to: tx.to, value: tx.value, data: tx.data, decoded: tx.decoded }));
+export function previewHash(tx: Pick<TxPreview, 'chainId' | 'from' | 'to' | 'value' | 'data' | 'decoded' | 'deployment' | 'fundingIntent'>): string {
+  return sha256Hex(stableJson({ chainId: tx.chainId, from: tx.from, to: tx.to, value: tx.value, data: tx.data, decoded: tx.decoded, ...(tx.fundingIntent !== undefined ? { fundingIntent: tx.fundingIntent } : {}) }));
 }
 
 function containsSecretField(value: unknown): boolean {
@@ -28,11 +28,13 @@ const hexDataSchema = z.string().regex(/^0x[a-fA-F0-9]*$/);
 const txPreviewSchema = z.object({
   chainId: z.union([z.literal(100), z.literal(10200), z.literal(31337)]),
   from: hexAddressSchema.optional(),
+  deployment: z.enum(['production', 'test-dao', 'local-fork']).optional(),
+  fundingIntent: z.unknown().optional(),
   to: hexAddressSchema,
   value: z.string().regex(/^\d+$/),
   data: hexDataSchema,
   decoded: z.object({ contractName: z.string(), method: z.string(), args: z.record(z.string(), z.unknown()), humanSummary: z.string() }),
-  simulation: z.object({ status: z.enum(['success', 'revert', 'not-run']), gasEstimate: z.string().optional(), revertReason: z.string().optional() }),
+  simulation: z.object({ status: z.enum(['success', 'revert', 'not-run']), gasEstimate: z.string().optional(), blockNumber: z.string().optional(), blockHash: hexDataSchema.optional(), revertReason: z.string().optional() }),
   policy: z.object({ risk: z.enum(['low', 'medium', 'high', 'critical']), requiresConfirmation: z.literal(true), confirmationPhrase: z.string(), checks: z.array(z.object({ name: z.string(), status: z.enum(['pass', 'fail', 'warn']), detail: z.string() })) })
 });
 

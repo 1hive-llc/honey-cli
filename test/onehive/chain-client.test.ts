@@ -1,7 +1,7 @@
 import { custom } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { createViemChainClient, hasCode, rpcUrlFromEnv } from '../../src/onehive/clients/chain.js';
-import type { HexAddress } from '../../src/onehive/schemas.js';
+import type { HexAddress } from '@1hive/honey-sdk/onehive/schemas';
 
 describe('viem chain client', () => {
   it('uses default RPC URLs from chain context', () => {

@@ -25,6 +25,31 @@ describe('Honey CLI dispatch', () => {
     expect(source).toContain("./onehive/index.js");
   });
 
+  it.each(['compare', 'case', 'identity', 'account', 'settings'])('rejects the removed demo %s command', async (command) => {
+    const output = capture();
+    expect(await runHoneyCli(['demo', command], output.io)).toBe(1);
+  });
+
+  it('keeps the numeric network alias and retires the demo network modes', async () => {
+    expect(buildDispatch(['proposals', 'list', '--network', '31337']).input.chainId).toBe(31337);
+    for (const network of ['gnosis-demo', 'test-dao']) {
+      const output = capture();
+      expect(await runHoneyCli(['proposals', 'list', '--network', network, '--json'], output.io)).toBe(1);
+      expect(JSON.parse(output.stdout)).toMatchObject({ ok: false, error: { code: 'invalid_arguments' } });
+    }
+    const output = capture();
+    expect(await runHoneyCli(['activity', 'account'], output.io)).toBe(1);
+  });
+
+  it('dispatches Decision reads and requires exactly one vote choice', () => {
+    expect(buildDispatch(['decisions', 'list', '--limit', '5']).toolName).toBe('onehive_decision_list');
+    expect(buildDispatch(['decisions', 'get', '1']).toolName).toBe('onehive_decision_getVote');
+    expect(buildDispatch(['decisions', 'vote', '1', '--no']).input.supports).toBe(false);
+    for (const flags of [[], ['--yes', '--no']]) {
+      expect(() => buildDispatch(['decisions', 'vote', '1', ...flags])).toThrow('Choose exactly one of --yes or --no. Example: honey decisions vote 1 --yes --from ADDRESS.');
+    }
+  });
+
   it('maps Honey token balance to context resolve with balance owner', () => {
     const dispatch = buildDispatch(['token', 'balance', '0x0000000000000000000000000000000000000001']);
 
@@ -116,13 +141,16 @@ describe('Honey CLI dispatch', () => {
     expect(dispatch.input).toMatchObject({ proposalId: '213', amountHny: '10', chainId: 100 });
   });
 
-  it('rejects removed mobile wallet commands', () => {
-    expect(() => buildDispatch(['wc','sessions'])).toThrow();
-    expect(() => buildDispatch(['walletconnect','pair'])).toThrow();
-    expect(() => buildDispatch(['submit','--walletconnect'],{stdin:'{}'})).toThrow(/not supported/);
+  it('maps Honey WalletConnect helper commands', () => {
+    const pair = buildDispatch(['walletconnect', 'pair', '--wait']);
+    const sessions = buildDispatch(['wc', 'sessions']);
+
+    expect(pair.toolName).toBe('onehive_walletconnect_pair');
+    expect(pair.input).toMatchObject({ waitForApproval: true });
+    expect(sessions.toolName).toBe('onehive_walletconnect_sessions');
   });
 
-  it('maps Honey submit to confirmation-gated tx submission input from stdin with unsigned Safe default', () => {
+  it('maps Honey submit to confirmation-gated tx submission input from stdin with Safe default', () => {
     const preview = {
       chainId: 100,
       to: '0x44E4fCFed14E1285c9e0F6eae77D5fDd0F196f85',
@@ -132,10 +160,10 @@ describe('Honey CLI dispatch', () => {
       simulation: { status: 'success' },
       policy: { risk: 'medium', requiresConfirmation: true, confirmationPhrase: 'SUBMIT heartbeat', checks: [] }
     };
-    const dispatch = buildDispatch(['submit', '--confirm', 'SUBMIT heartbeat'], { stdin: JSON.stringify({ ok: true, data: preview }) });
+    const dispatch = buildDispatch(['submit', '--confirm', 'SUBMIT heartbeat', '--resend-ambiguous'], { stdin: JSON.stringify({ ok: true, data: preview }) });
 
     expect(dispatch.toolName).toBe('onehive_tx_submit');
-    expect(dispatch.input).toMatchObject({ confirmationPhrase: 'SUBMIT heartbeat', signerMode: 'safe' });
+    expect(dispatch.input).toMatchObject({ confirmationPhrase: 'SUBMIT heartbeat', signerMode: 'safe', walletConnectResendAmbiguous: true });
     expect(dispatch.input.tx).toMatchObject({ decoded: { method: 'heartbeat' } });
   });
 
@@ -173,11 +201,11 @@ describe('Honey CLI dispatch', () => {
 
   it('reports signer manager status without requiring secrets', async () => {
     const output = capture();
-    const code = await runHoneyCli(['signer', 'status', '--pid-file', '/tmp/nonexistent-honey-signer.pid', '--json'], output.io);
+    const code = await runHoneyCli(['signer', 'status', '--pid-file', 'test/fixtures/nonexistent-honey-signer.pid', '--json'], output.io);
 
     expect(code).toBe(0);
     const parsed = JSON.parse(output.stdout);
-    expect(parsed.data).toMatchObject({ running: false, pidFile: '/tmp/nonexistent-honey-signer.pid' });
+    expect(parsed.data).toMatchObject({ running: false, pidFile: 'test/fixtures/nonexistent-honey-signer.pid' });
   });
 
   it('creates keystore policy preset previews', async () => {

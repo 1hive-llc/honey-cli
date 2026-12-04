@@ -2,13 +2,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { appendFile, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { privateKeyToAccount } from 'viem/accounts';
+import { fixedHotAllowed } from '@1hive/honey-sdk/profiles';
 import { createChainClientFromEnv, type ChainClient } from './clients/chain.js';
 import { decryptKeystore, readPassphraseFromFile, readPassphraseInteractively, resolveKeystore } from './keystore.js';
 import { evaluateKeystorePolicy, loadKeystorePolicy } from './keystore-policy.js';
+import { checkCliReceipt } from './shared-policy.js';
 import { hasFailedPolicy } from './policy.js';
 import { signerRequestSchema, signerResponseSchema, type SignerRequest, type SignerResponse } from './signer-protocol.js';
 import { preflightSubmitPreview } from './tools/tx-preflight.js';
-import type { HexAddress, HexData, PolicyCheck, TxPreview } from './schemas.js';
+import type { HexAddress, HexData, PolicyCheck, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 const DEFAULT_SIGNER_AUDIT_LOG = '.pi/sessions/honey-signer-audit.log';
 
@@ -40,17 +43,29 @@ export async function handleSignerRequest(raw: unknown, signer: UnlockedSigner, 
   }
 
   const auditBase = { at: (deps.now ?? new Date()).toISOString(), tool: 'honey-signer', signer: { address: signer.address, label: signer.label }, request: requestSummary(request) };
-  if (request.tx.from?.toLowerCase() !== signer.address.toLowerCase() || (request.account && request.account.toLowerCase() !== signer.address.toLowerCase())) {
+  let signerMatches = false;
+  try { signerMatches = privateKeyToAccount(signer.privateKey).address.toLowerCase() === signer.address.toLowerCase(); } catch { /* Invalid key material is refused without exposing it. */ }
+  if (!signerMatches || request.tx.from?.toLowerCase() !== signer.address.toLowerCase() || (request.account && request.account.toLowerCase() !== signer.address.toLowerCase())) {
     const auditPath = await appendSignerAudit({ ...auditBase, status: 'rejected', reason: 'wrong_account' }, deps.auditLogPath);
     return response('rejected', request.requestId, { message: `Signer account ${signer.address} does not match requested tx.from/account.`, signerAuditId: auditPath, retryable: false });
   }
 
   const tx = request.tx as TxPreview;
+  if (tx.chainId !== 31337) {
+    const auditPath = await appendSignerAudit({ ...auditBase, status: 'rejected', reason: 'hot_profile_unavailable' }, deps.auditLogPath);
+    return response('rejected', request.requestId, { message: 'Automated signing requires a verified local fork.', signerAuditId: auditPath, retryable: false });
+  }
   const client = deps.client ?? createChainClientFromEnv(tx.chainId);
   const verified = await preflightSubmitPreview({ tx, signerMode: 'external-signer', client });
   if (hasFailedPolicy(verified.checks)) {
     const auditPath = await appendSignerAudit({ ...auditBase, status: 'rejected', reason: 'preflight_failed', checks: verified.checks }, deps.auditLogPath);
     return response('rejected', request.requestId, { message: 'Signer preflight checks failed.', signerAuditId: auditPath, retryable: false });
+  }
+
+  const intent = verified.checked?.intent;
+  if (!intent || !fixedHotAllowed(intent) || (intent.kind === 'token.approve' && (!verified.checked?.fundingIntent || !fixedHotAllowed(verified.checked.fundingIntent)))) {
+    const auditPath = await appendSignerAudit({ ...auditBase, status: 'rejected', reason: 'hot_fixed_rule' }, deps.auditLogPath);
+    return response('rejected', request.requestId, { message: 'This action is human-wallet only under the fixed signer rules.', signerAuditId: auditPath, retryable: false });
   }
 
   let keystoreChecks: PolicyCheck[];
@@ -73,11 +88,18 @@ export async function handleSignerRequest(raw: unknown, signer: UnlockedSigner, 
 
   try {
     const txHash = await client.sendTransaction(verified.tx, signer.privateKey);
+    try {
+      if (!verified.checked || !process.env.HONEY_SIGNER_MANIFEST) throw new Error('Checked intent or manifest is unavailable.');
+      await checkCliReceipt(txHash, verified.checked, process.env.HONEY_SIGNER_MANIFEST);
+    } catch (error) {
+      const auditPath = await appendSignerAudit({ ...auditBase, status: 'ambiguous', reason: 'receipt_unverified', txHash }, deps.auditLogPath);
+      return response('ambiguous', request.requestId, { txHash, signerAuditId: auditPath, message: 'Transaction was submitted but its receipt could not be verified; check it before retrying.', retryable: false });
+    }
     const auditPath = await appendSignerAudit({ ...auditBase, status: 'submitted', txHash, checksHash: createHash('sha256').update(JSON.stringify({ preflight: verified.checks, keystore: keystoreChecks })).digest('hex') }, deps.auditLogPath);
-    return response('submitted', request.requestId, { txHash, signerAuditId: auditPath, message: 'Transaction submitted by honey-signer policy.' });
+    return response('submitted', request.requestId, { txHash, signerAuditId: auditPath, message: 'Transaction submitted and receipt verified by honey-signer policy.' });
   } catch (error) {
     const auditPath = await appendSignerAudit({ ...auditBase, status: 'ambiguous', reason: 'send_failed', error: error instanceof Error ? error.message : 'Send failed.' }, deps.auditLogPath);
-    return response('ambiguous', request.requestId, { message: error instanceof Error ? error.message : 'Transaction send failed after signer attempted submission.', signerAuditId: auditPath, retryable: true });
+    return response('ambiguous', request.requestId, { message: error instanceof Error ? error.message : 'Transaction send failed after signer attempted submission.', signerAuditId: auditPath, retryable: false });
   }
 }
 

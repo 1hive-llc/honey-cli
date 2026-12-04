@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Standalone Honey/1Hive CLI, protocol safety, previews, and signer boundary.",
+  "description": "Honey governance CLI, standalone preview desk, and signer.",
   "keywords": [
     "honey",
     "1hive",
@@ -11,50 +11,56 @@
   ],
   "bin": {
     "honey": "bin/honey.mjs",
-    "honey-signer": "bin/honey-signer.mjs"
+    "honey-signer": "bin/honey-signer.mjs",
+    "honey-web": "bin/honey-web.mjs"
   },
   "files": [
     "bin/",
-    "references/",
     "src/",
     "types/",
     ".env.example",
     ".env.*.example",
-    "tsconfig.json",
+    ".honey",
+    "AGENTS.md",
+    "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md",
-    "docs/ARCHITECTURE.md",
-    "docs/AUTHORITY_MODEL.md",
-    "docs/CLI_CONTRACT.md",
-    "docs/KEYSTORE.md",
-    "docs/LOCAL_WEB.md",
-    "docs/SAFETY_MODEL.md",
-    "docs/SIGNING_BOUNDARY.md",
-    "docs/TOOL_REFERENCE.md",
-    "examples/governance/",
+    "docs/",
     "CONTRIBUTING.md",
     "SECURITY.md"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "test:leaks": "node scripts/test-leaks.mjs",
+    "test:desk": "node test/web/browser-smoke.cjs"
   },
   "dependencies": {
     "dotenv": "^17.4.2",
     "graphql-request": "^7.4.0",
     "tsx": "^4.22.4",
-    "viem": "^2.53.1",
-    "zod": "^4.4.3"
+    "viem": "2.58.10",
+    "zod": "4.6.6",
+    "@walletconnect/sign-client": "^2.23.9",
+    "qrcode": "^1.5.4",
+    "@1hive/honey-sdk": "git+https://github.com/1hive-llc/honey-sdk.git#v0.1.0"
   },
   "devDependencies": {
-    "@types/node": "^26.0.0",
+    "@types/node": "^22.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "playwright": "^1.65.1"
   },
   "overrides": {
     "viem": {
-      "ws": "8.21.0"
+      "ws": "8.23.0"
+    },
+    "@walletconnect/jsonrpc-ws-connection": {
+      "ws": "7.5.14"
     }
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
 }

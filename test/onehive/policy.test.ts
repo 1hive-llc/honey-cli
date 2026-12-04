@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HONEYSWAP } from '../../src/onehive/addresses.js';
 import { detectLikelySecret, evaluateTxPolicy, generateConfirmationPhrase } from '../../src/onehive/policy.js';
-import { ok } from '../../src/onehive/schemas.js';
-import type { TxPreview } from '../../src/onehive/schemas.js';
+import { ok } from '@1hive/honey-sdk/onehive/schemas';
+import type { TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 function tx(overrides: Partial<TxPreview> = {}): TxPreview {
   return {
@@ -70,7 +70,7 @@ describe('policy', () => {
   });
 
   it('blocks unconfirmed unlimited approvals', () => {
-    const checks = evaluateTxPolicy(tx(), { chainId: 100, unlimitedApproval: true, unlimitedApprovalPhraseMatched: false });
+    const checks = evaluateTxPolicy(tx(), { chainId: 100, unlimitedApproval: true, unlimitedApprovalConfirmed: false });
     expect(checks.some((check) => check.name === 'unlimited-approval' && check.status === 'fail')).toBe(true);
   });
 

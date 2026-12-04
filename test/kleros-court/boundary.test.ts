@@ -1,11 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeFunctionData, zeroAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { coreAbi } from '../../src/kleros-court/abis.js';
-import { runCourtCommand } from '../../src/kleros-court/run.js';
+import { coreAbi } from '@1hive/honey-sdk/kleros-abis';
+import { runCourtCommand } from '@1hive/honey-sdk/kleros-court/run';
 import { base, caseFixture, caseRequest, core, stakingFixture } from './fixture.js';
 
 describe('offline command boundary', () => {
@@ -49,7 +48,7 @@ describe('offline command boundary', () => {
   });
 
   it('runs the isolated CLI with deterministic JSON and nonzero exit on failure', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'court-preview-test-'));
+    const dir = mkdtempSync(join('test', '.scratch-court-preview-test-'));
     try {
       const path = join(dir, 'snapshot.json');
       writeFileSync(path, JSON.stringify(caseFixture().json()));

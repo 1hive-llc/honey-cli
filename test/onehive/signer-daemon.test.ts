@@ -1,13 +1,14 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { HONEYSWAP } from '../../src/onehive/addresses.js';
 import type { ChainClient } from '../../src/onehive/clients/chain.js';
 import { buildTxPreview } from '../../src/onehive/clients/tx.js';
 import { handleSignerRequest } from '../../src/onehive/signer-daemon.js';
 import { buildSignerRequest } from '../../src/onehive/signer-protocol.js';
-import type { HexAddress, HexData } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData } from '@1hive/honey-sdk/onehive/schemas';
+
+import { temporaryFixtureDirectory } from '../temp-fixtures.js';
 
 const privateKey = `0x${'0123456789abcdef'.repeat(4)}` as HexData;
 const address = '0xFCAd0B19bB29D4674531d6f115237E16AfCE377c' as HexAddress;
@@ -33,7 +34,7 @@ function tx(to: HexAddress = HONEYSWAP.ROUTER) {
 }
 
 async function fixtures() {
-  const dir = await mkdtemp(join(tmpdir(), 'onehive-signer-daemon-'));
+  const dir = await temporaryFixtureDirectory('onehive-signer-daemon-');
   const policyPath = join(dir, 'policy.json');
   const auditLogPath = join(dir, 'audit.log');
   await writeFile(policyPath, JSON.stringify({ version: 1, accounts: [{ label: 'bot', address, allowedChainIds: [100], allowedTargets: [HONEYSWAP.ROUTER], allowedSelectors: ['0x38ed1739'], allowedMethods: ['swapExactTokensForTokens'], maxValueWei: '0', maxRisk: 'high' }] }), 'utf8');
@@ -41,15 +42,16 @@ async function fixtures() {
 }
 
 function request(preview = tx()) {
-  return buildSignerRequest({ requestId: 'request-1', tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, preflight: { activeChainId: 100, selector: { abiLockStatus: 'match', methodSelectorKnown: true, decodedMethodMatches: true, selector: '0x38ed1739', lockedMethod: 'swapExactTokensForTokens' }, checks: [] }, account: address, label: 'bot' });
+  return buildSignerRequest({ requestId: 'request-1', tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, preflight: { activeChainId: 100, selector: { abiLockStatus: 'match', methodSelectorKnown: true, decodedMethodMatches: true, selector: '0x38ed1739', lockedMethod: 'swapExactTokensForTokens' }, checks: [] }, account: address, label: 'bot' });
 }
 
 describe('honey signer daemon', () => {
-  it('submits allowed signer requests and redacts secrets from audit logs', async () => {
+  it('rejects production signer requests and redacts secrets from audit logs', async () => {
     const { policyPath, auditLogPath } = await fixtures();
     const result = await handleSignerRequest(request(), { address, label: 'bot', privateKey }, { client: fakeClient(), policyPath, auditLogPath });
 
-    expect(result).toMatchObject({ status: 'submitted', txHash: expect.stringMatching(/^0xaaaa/) });
+    expect(result).toMatchObject({ status: 'rejected' });
+    expect(result.message).toBe('Automated signing requires a verified local fork.');
     const log = await readFile(auditLogPath, 'utf8');
     expect(log).not.toContain(privateKey.slice(2));
   });

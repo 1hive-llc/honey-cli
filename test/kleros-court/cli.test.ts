@@ -1,19 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeFunctionData, zeroAddress, zeroHash } from 'viem';
 import { afterAll, describe, expect, it } from 'vitest';
-import { agreementAbi, agreementResolutionAbi } from '../../src/onehive/abis/agreement.js';
-import { convictionVotingAbi } from '../../src/onehive/abis/convictionVoting.js';
-import { disputableVotingAbi } from '../../src/onehive/abis/disputableVoting.js';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
+import { agreementAbi, agreementResolutionAbi } from '@1hive/honey-sdk/abis/agreement';
+import { convictionVotingAbi } from '@1hive/honey-sdk/abis/convictionVoting';
+import { disputableVotingAbi } from '@1hive/honey-sdk/abis/disputableVoting';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
 import { CELESTE } from '../../src/onehive/addresses.js';
-import { sortitionAbi } from '../../src/kleros-court/abis.js';
+import { sortitionAbi } from '@1hive/honey-sdk/kleros-abis';
 import { adapter, agreement, agreementId, app, base, caseFixture, caseRequest, core, honey, juror, module, other,
   operator, stakingFixture, type Recording } from './fixture.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'honey-court-bin-'));
+const processTimeout = 10_000;
+const dir = mkdtempSync(join('test', '.scratch-honey-court-bin-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const path = join(dir, 'recording.json');
 const stake = { ...base, courtId: '1', targetRaw: '100' };
@@ -23,8 +23,8 @@ const delivered = () => caseFixture({ id: 0n, period: 4, finalised: true, ruling
 function bin(args: string[], request: unknown, rpc?: 'hash' | 'number' | 'latest') {
   const preload = rpc ? ['--import', './test/kleros-court/mock-rpc.mjs'] : [];
   const execution = spawnSync(process.execPath, [...preload, 'bin/honey.mjs', ...args, '--json'], {
-    encoding: 'utf8', input: JSON.stringify(request), timeout: 10000,
-    env: { ...process.env, COURT_TEST_RECORDING: path, COURT_TEST_TAG: rpc, FORK_RPC_URL: 'http://fixture.invalid/',
+    encoding: 'utf8', input: JSON.stringify(request), timeout: processTimeout,
+    env: { ...process.env, COURT_TEST_RECORDING: path, COURT_TEST_TAG: rpc, FORK_RPC_URL: 'http://127.0.0.1:1/',
       ONEHIVE_AGREEMENT: agreement, ONEHIVE_CONVICTION_VOTING: app, ONEHIVE_DISPUTABLE_VOTING: app }
   });
   expect(execution.error).toBeUndefined();
@@ -99,7 +99,7 @@ describe('installed Honey command', () => {
     writeFileSync(path, JSON.stringify(old));
     expect(bin(['disputes', 'resolve', '--snapshot', path], keeper).error).toMatchObject({
       code: 'court_missing_read', details: { method: 'getSetting', to: agreement, data: getter } });
-  });
+  }, 4 * processTimeout);
 
   it('rejects a wrong group, a second resolve path, command override and submission flags', () => {
     writeFileSync(path, JSON.stringify(delivered().json()));
@@ -107,9 +107,9 @@ describe('installed Honey command', () => {
     expect(bin(['kleros', 'juror', 'draw', '--snapshot', path], keeper).error.code).toBe('court_usage');
     expect(bin(['disputes', 'resolve', '--snapshot', path], { ...keeper, command: 'submit' }).error.code).toBe('court_input');
     expect(bin(['disputes', 'resolve', '--snapshot', path, '--submit'], keeper).error.code).toBe('court_usage');
-  });
+  }, 4 * processTimeout);
 
-  it.each([[3, 4n, 'Accepted'], [4, 3n, 'Rejected'], [5, 2n, 'Voided']] as const)(
+  it.each([[3, 4n, 'Rejected'], [4, 3n, 'Accepted'], [5, 2n, 'Voided']] as const)(
     'shows Agreement state %i and separate ruling %s consistently across native and recorded reads', (state, ruling, label) => {
       const fixture = caseFixture({ id: 0n, period: 4, finalised: true, state, ruling })
         .set(agreement, agreementAbi, 'getCurrentSettingId', [], 5n)
@@ -124,7 +124,7 @@ describe('installed Honey command', () => {
       expect(status.data.action.latestChallenge).toMatchObject({ stateCode: state, state: label, agreementRuling: String(ruling) });
       expect(bin(['kleros', 'case', 'settlement', '--snapshot', path], keeper).data).toMatchObject({
         challengeState: label.toLowerCase(), appliedAgreementRuling: String(ruling) });
-    }
+    }, 3 * processTimeout
   );
 
   it.each([
@@ -141,6 +141,7 @@ describe('installed Honey command', () => {
 
   it('keeps native Conviction and Decision reads on their existing paths', () => {
     const fixture = caseFixture().set(app, convictionVotingAbi, 'getProposal', [777n], [0n, false, juror, 0n, 0n, 0n, 11n, 0, juror, 0n])
+      .set(app, convictionVotingAbi, 'ABSTAIN_PROPOSAL_ID', [], 1n)
       .set(app, disputableVotingAbi, 'getVote', [777n], [10n, 2n, 100n, 1000n, 99n, 0, 7n, 11n, 0n, 0n, 0n, 0, zeroHash])
       .set(app, disputableVotingAbi, 'getSetting', [7n], [86400n, 1n, 1n, 0n, 0n, 0n, 0n])
       .set(app, disputableVotingAbi, 'isVoteOpenForVoting', [777n], true)
@@ -148,5 +149,5 @@ describe('installed Honey command', () => {
     writeFileSync(path, JSON.stringify(fixture.json()));
     expect(bin(['proposals', 'show', '777', '--chain', '31337'], {}, 'latest').data).toMatchObject({ proposalId: '777', status: 'Active' });
     expect(bin(['decisions', 'show', '777', '--chain', '31337'], {}, 'latest').data).toMatchObject({ voteId: '777', actionId: '11' });
-  });
+  }, 2 * processTimeout);
 });

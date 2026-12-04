@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELESTE, HONEYSWAP, ONEHIVE, TOKENS, addressFromEnvOrReference, loadAddressReferences, referenceAddress } from '../../src/onehive/addresses.js';
+import { CELESTE, HONEYSWAP, ONEHIVE, TOKENS, addressFromEnvOrReference, referenceAddress } from '../../src/onehive/addresses.js';
 import { isHexAddress } from '../../src/onehive/policy.js';
 
 describe('address constants', () => {
@@ -21,12 +21,10 @@ describe('address constants', () => {
     }
   });
 
-  it('loads address references from references/onehive-addresses.json', () => {
-    const references = loadAddressReferences();
-
-    expect(references.tokens?.HNY).toBe(TOKENS.HNY);
-    expect(references.honeyswap?.router02).toBe(HONEYSWAP.ROUTER);
-    expect(references.celeste?.voting).toBeNull();
+  it('loads the released SDK address references', () => {
+    const fallback = '0x4444444444444444444444444444444444444444';
+    expect(referenceAddress('tokens', 'HNY', fallback)).toBe(TOKENS.HNY);
+    expect(referenceAddress('honeyswap', 'router02', fallback)).toBe(HONEYSWAP.ROUTER);
   });
 
   it('uses reference fallback and valid env overrides for address resolution', () => {

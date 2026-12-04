@@ -1,9 +1,9 @@
 import { encodeAbiParameters, encodeFunctionData, encodeFunctionResult, getAddress, keccak256, zeroAddress,
   type Abi, type Address, type Hex } from 'viem';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
-import { agreementAbi, agreementResolutionAbi } from '../../src/onehive/abis/agreement.js';
-import { adapterAbi, classicAbi, coreAbi, sortitionAbi, strategyAbi } from '../../src/kleros-court/abis.js';
-import { runCourtCommand } from '../../src/kleros-court/run.js';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
+import { agreementAbi, agreementResolutionAbi } from '@1hive/honey-sdk/abis/agreement';
+import { adapterAbi, classicAbi, coreAbi, sortitionAbi, strategyAbi } from '@1hive/honey-sdk/kleros-abis';
+import { runCourtCommand } from '@1hive/honey-sdk/kleros-court/run';
 
 const addr = (n: number) => getAddress(`0x${n.toString(16).padStart(40, '0')}`);
 export const [core, honey, module, classic, adapter, agreement, app, juror, operator, other, strategy, identity] =

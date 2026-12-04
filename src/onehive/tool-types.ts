@@ -1,4 +1,4 @@
-import type { OneHiveToolResult } from './schemas.js';
+import type { OneHiveToolResult } from '@1hive/honey-sdk/onehive/schemas';
 
 /**
  * Neutral tool definition contract shared by domain tools, the Pi adapter, and

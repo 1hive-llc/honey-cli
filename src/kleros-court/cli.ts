@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { fail } from '../onehive/schemas.js';
-import { commands } from './commands.js';
-import { courtGroups, courtHelp, isCourtRoute } from './routes.js';
-import { runCourtCommand } from './run.js';
+import { fail } from '@1hive/honey-sdk/onehive/schemas';
+import { commands } from '@1hive/honey-sdk/kleros-court/commands';
+import { courtGroups, courtHelp, isCourtRoute, snapshotGroup } from './routes.js';
+import { memberCopy } from '../member-copy.js';
+import { runCourtCommand } from '@1hive/honey-sdk/kleros-court/run';
 
 type CourtIO = { stdin?: string; stdout?: Pick<NodeJS.WriteStream, 'write'> };
 
@@ -12,14 +13,15 @@ export async function runCourtCli(args: string[], io: CourtIO = {}) {
     stdout.write(courtHelp + '\n');
     return 0;
   }
-  const [area, group, ...rest] = args;
+  const [area, requestedGroup, ...rest] = args;
+  const group = snapshotGroup(requestedGroup);
   const capture = group === 'capture';
   const command = area === 'disputes' ? 'resolve' : rest.shift();
   const json = rest.includes('--json');
   const options = rest.filter(a => a !== '--json');
   async function run() {
     if (!isCourtRoute(args)) return fail('court_usage', 'Unknown court command. See --help.');
-    if (area === 'kleros' && group && !capture) {
+    if (area !== 'disputes' && group && !capture) {
       const allowed: readonly string[] = courtGroups[group as keyof typeof courtGroups] ?? [];
       if (!command || !allowed.includes(command)) return fail('court_usage', 'Unknown operation in this Kleros group. See --help.');
     }
@@ -47,6 +49,7 @@ export async function runCourtCli(args: string[], io: CourtIO = {}) {
     }
   }
   const result = await run();
-  stdout.write(JSON.stringify(result, null, json ? undefined : 2) + '\n');
+  const output = JSON.stringify(result, null, json ? undefined : 2);
+  stdout.write((json ? output : memberCopy(output)) + '\n');
   return result.ok ? 0 : 1;
 }

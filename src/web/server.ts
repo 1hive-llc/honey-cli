@@ -4,8 +4,9 @@ import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import { pageSize, indexedStates, QueryFailure, validAddress, validId, type Area, type IndexedState, type Kind, type Profile } from './profile.js';
 import { detectLikelySecret } from '../onehive/policy.js';
-import { publicEvidenceReference } from './public-reference.js';
+import { publicEvidenceReference } from '@1hive/honey-sdk/web/public-reference';
 import type { Query } from './queries.js';
+import { StalePreview } from './preview.js';
 
 const files = new Map(['/index.html', '/app.js', '/style.css', '/bootstrap.min.css'].map(path =>
   [path, readFileSync(new URL('./assets' + path, import.meta.url))]));
@@ -32,12 +33,14 @@ const errors = {
   'escalation-stale': [409, 'The chain advanced. Refresh the escalation quote before previewing.'],
   'evidence-not-ready': [422, 'Evidence preview needs a current, linked Agreement dispute and the public address of one of its parties.'],
   'evidence-stale': [409, 'The chain advanced. Refresh the party check before previewing.'],
-  'challenge-not-ready': [422, 'Challenge preview is unavailable. Confirm the case uses the configured Kleros court and check the challenger’s permission, HNY balance and allowance.'],
+  'challenge-not-ready': [422, 'Challenge preview is unavailable. Confirm the case uses the configured Disputes adapter and check the challenger’s permission, HNY balance and allowance.'],
   'challenge-stale': [409, 'The chain advanced. Refresh the challenge quote before previewing.'],
   'decision-not-ready': [422, 'This Decision ballot is not available. Check the local profile, current vote state and voter eligibility.'],
-  'jury-not-ready': [422, 'No eligible jury action for this request. Reload the case and check the wallet, round and voting period.'],
-  'stake-not-configured': [404, 'This profile has no reviewed Honey staking court configured.'],
-  'stake-not-ready': [422, 'Stake preview is unavailable. Check the target, court minimum, wallet eligibility, HNY balance and Core allowance.'],
+  'jury-not-ready': [422, 'No eligible Keeper action for this request. Reload the case and check the wallet, round and voting period.'],
+  'stake-not-configured': [404, 'This profile has no reviewed Honey staking system configured.'],
+  'stake-not-ready': [422, 'Stake preview is unavailable. Check the target, minimum stake, wallet eligibility, HNY balance and Core allowance.'],
+  'stake-ineligible': [422, 'This wallet is ineligible to increase its stake.'],
+  'stake-hidden-votes': [422, 'This dispute system has not confirmed public voting.'],
   'stake-stale': [409, 'The chain advanced. Refresh your stake before previewing.'],
   'timeout': [504, 'The request timed out. The result is unavailable.']
 } as const;
@@ -225,8 +228,8 @@ export function webServer(p: Profile, run: Runner, mode: 'profile' | 'fixture' =
         res.off('close', stop);
       }
     } catch (e) {
-      const code = e instanceof HttpError || e instanceof QueryFailure ? e.code : 'unavailable';
-      const [status, message] = errors[code];
+      const code = e instanceof HttpError || e instanceof QueryFailure || e instanceof StalePreview ? e.code : 'unavailable';
+      const [status, message] = Object.hasOwn(errors, code) ? errors[code as ErrorCode] : errors.unavailable;
       send(res, status, { error: { code, message } });
     }
   });

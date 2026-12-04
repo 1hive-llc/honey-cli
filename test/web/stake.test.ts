@@ -1,10 +1,11 @@
 import { decodeFunctionData, encodeFunctionResult, type Abi, type Address, zeroAddress } from 'viem';
 import { expect, it, vi } from 'vitest';
-import { adapterAbi, coreAbi, eligibilityAbi, sortitionAbi, strategyAbi } from '../../src/kleros-court/abis.js';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
+import { adapterAbi, coreAbi, courtParamsEnd, eligibilityAbi, sortitionAbi, strategyAbi } from '@1hive/honey-sdk/kleros-abis';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
 import { TOKENS } from '../../src/onehive/addresses.js';
 import { parseProfile } from '../../src/web/profile.js';
-import { queryStake, type StakeDeps } from '../../src/web/stake.js';
+import { type StakeDeps } from '@1hive/honey-sdk/web/stake';
+import { queryStake } from '../../src/web/preview.js';
 
 const [account, adapter, core, sortition, roster, strategy] = [1, 2, 3, 4, 5, 6].map(
   n => ('0x' + String(n).repeat(40)) as Address) as [Address, Address, Address, Address, Address, Address];
@@ -20,13 +21,13 @@ function mock({ phase = 0, eligible = true, allowance = 20n * unit, moduleCore =
   const targets = new Map<Address, [Abi, Record<string, unknown>]>([
     [adapter, [adapterAbi, { core, honey: TOKENS.HNY }]],
     [core, [coreAbi, { pinakion: coreToken, sortitionModule: sortition, paused: false, jurorNft: zeroAddress,
-      courts: [0n, 10n * unit, 0n, 0n, roster] }]],
+      courts: [0n, 10n * unit, 0n, 0n, roster], getTimesPerPeriod: [120n, 120n, 120n, 120n], getAdditionalCourtParams: { hiddenVotes: false, jurorsForCourtJump: 5n, timesPerPeriod: [120n, 120n, 120n, 120n] } }]],
     [roster, [eligibilityAbi, { isEligible: eligible }]],
-    [sortition, [sortitionAbi, { core: moduleCore, phase, getJurorBalance: [50n * unit, 12n * unit, 50n * unit, 1n],
+    [sortition, [sortitionAbi, { core: moduleCore, phase, delayedStakeReadIndex: 1n, delayedStakeWriteIndex: 0n, getJurorBalance: [50n * unit, 12n * unit, 50n * unit, 1n],
       stakeWeightStrategy: strategy, stakeIdentityOfWallet: account, totalStaked: 50n * unit,
       maxStakePerJuror: 100n * unit, maxTotalStaked: 1000n * unit }]],
     [strategy, [strategyAbi, { usesIdentityWeight: true, identityOf: account }]],
-    [TOKENS.HNY, [erc20Abi, { decimals: 18, balanceOf: 30n * unit, allowance }]]
+    [TOKENS.HNY, [erc20Abi, { decimals: 18, symbol: 'HNY', balanceOf: 30n * unit, allowance }]]
   ]);
   const call = vi.fn<StakeDeps['call']>(async ({ from, to, data }, canonical) => {
     expect(canonical).toBe(hash);
@@ -37,6 +38,7 @@ function mock({ phase = 0, eligible = true, allowance = 20n * unit, moduleCore =
       if (reject) throw new Error('not for public output');
       return '0x';
     }
+    if (decoded.functionName === 'getAdditionalCourtParams' && decoded.args?.[1] !== 0n) throw { data: courtParamsEnd };
     expect(from).toBeUndefined();
     expect(results).toHaveProperty(decoded.functionName);
     return encodeFunctionResult({ abi, functionName: decoded.functionName, result: results[decoded.functionName] });
@@ -71,7 +73,7 @@ it('rejects stale previews before any contract read and disables previews on a r
 
 it.each([{ eligible: false }, { allowance: unit }])('blocks planner rejection before simulation: %o', async (options) => {
   const rpc = mock(options);
-  await expect(queryStake(p, input, rpc)).rejects.toMatchObject({ code: 'stake-not-ready' });
+  await expect(queryStake(p, input, rpc)).rejects.toMatchObject({ code: options.eligible === false ? 'stake-ineligible' : 'stake-not-ready' });
   expect(rpc.call.mock.calls.every(([req]) => !req.from)).toBe(true);
 });
 

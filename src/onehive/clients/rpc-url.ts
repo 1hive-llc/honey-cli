@@ -1,5 +1,5 @@
 import { CHAINS } from '../addresses.js';
-import type { ChainId } from '../schemas.js';
+import type { ChainId } from '@1hive/honey-sdk/onehive/schemas';
 
 export function rpcUrlFromEnv(chainId: ChainId): string {
   if (chainId === 100) {

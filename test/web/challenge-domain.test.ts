@@ -2,16 +2,17 @@ import { decodeFunctionData, getAddress, stringToHex, zeroAddress, type Hex } fr
 import { expect, it, vi } from 'vitest';
 import { Recording } from '../kleros-court/fixture.js';
 import { actor as account, adapter, core, otherJuror, profile } from '../../examples/governance/fixture.js';
-import { coreAbi } from '../../src/kleros-court/abis.js';
-import { agreementAbi, agreementResolutionAbi } from '../../src/onehive/abis/agreement.js';
-import { convictionVotingAbi } from '../../src/onehive/abis/convictionVoting.js';
-import { disputableVotingAbi } from '../../src/onehive/abis/disputableVoting.js';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
+import { coreAbi } from '@1hive/honey-sdk/kleros-abis';
+import { agreementAbi, agreementResolutionAbi } from '@1hive/honey-sdk/abis/agreement';
+import { convictionVotingAbi } from '@1hive/honey-sdk/abis/convictionVoting';
+import { disputableVotingAbi } from '@1hive/honey-sdk/abis/disputableVoting';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
 import { ONEHIVE, TOKENS } from '../../src/onehive/addresses.js';
 import { adapterAbi } from '../../src/onehive/tools/kleros.js';
-import { queryChallenge, challengePermissionAbi } from '../../src/web/challenge.js';
+import { challengePermissionAbi } from '@1hive/honey-sdk/web/challenge';
+import { queryChallenge } from '../../src/web/preview.js';
 import type { Kind } from '../../src/web/profile.js';
-import type { StakeDeps } from '../../src/web/stake.js';
+import type { StakeDeps } from '@1hive/honey-sdk/web/stake';
 
 const agreement = getAddress(ONEHIVE.AGREEMENT), honey = TOKENS.HNY;
 const hash = ('0x' + 'ef'.repeat(32)) as Hex, unit = 10n ** 18n, action = 235n;

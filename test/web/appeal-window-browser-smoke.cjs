@@ -1,8 +1,9 @@
 const { spawn } = require('node:child_process');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { chromium } = require(process.env.PLAYWRIGHT_LOCAL || 'playwright');
+const { chromium } = require('playwright');
 (async () => {
+  if (!process.env.CHROMIUM_PATH) throw new Error('Set CHROMIUM_PATH.');
   const fixture = spawn(process.execPath, ['--import', 'tsx', 'examples/governance/preview.ts'], {env:{...process.env,HONEY_DEMO_APPEAL:process.env.HONEY_DEMO_APPEAL || '1'}});
   let browser;
   try {
@@ -15,7 +16,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_LOCAL || 'playwright');
       fixture.stderr.on('data', data => { process.stderr.write(data); });
       fixture.once('exit', code => { clearTimeout(timer); reject(new Error('fixture exited ' + code)); });
     });
-    browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM, args: ['--disable-background-networking'] });
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--disable-background-networking'] });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(7000);
     const pageErrors = [];

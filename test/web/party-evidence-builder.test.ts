@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeFunctionResult, stringToHex } from 'viem';
-import { coreAbi } from '../../src/kleros-court/abis.js';
-import { queryPartyEvidence } from '../../src/web/party-evidence.js';
+import { coreAbi } from '@1hive/honey-sdk/kleros-abis';
+import { queryPartyEvidence } from '../../src/web/preview.js';
 import { actor, core, adapter, dispute, fixture, otherJuror, profile } from '../../examples/governance/fixture.js';
 
 const request = { kind:'proposals', id:'21', account:actor } as const;

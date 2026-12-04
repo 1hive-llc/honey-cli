@@ -1,6 +1,6 @@
 import { decodeFunctionResult, encodeFunctionData, type Abi } from 'viem';
 import { afterEach, expect, it, vi } from 'vitest';
-import { agreementAbi } from '../../src/onehive/abis/agreement.js';
+import { agreementAbi } from '@1hive/honey-sdk/abis/agreement';
 import type { ChainClient, ContractReadRequest } from '../../src/onehive/clients/chain.js';
 import { preflightSubmitPreview } from '../../src/onehive/tools/tx-preflight.js';
 import { adapter, agreement, agreementId, caseFixture, caseRequest, operator } from '../kleros-court/fixture.js';

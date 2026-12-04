@@ -68,7 +68,7 @@ describe('stable automation contracts', () => {
     const request = buildSignerRequest({
       requestId: 'request-contract-1',
       tx,
-      confirmationPhrase: tx.policy.confirmationPhrase,
+      confirmationPhrase: tx.policy.confirmationPhrase!,
       account: from,
       preflight: {
         activeChainId: 100,
@@ -88,7 +88,7 @@ describe('stable automation contracts', () => {
 
   it('keeps CLI --json output as a single result object and exit codes 0/non-zero stable', async () => {
     const success = capture();
-    const successCode = await runHoneyCli(['signer', 'status', '--pid-file', '/tmp/nonexistent-honey-signer-contract.pid', '--json'], success.io);
+    const successCode = await runHoneyCli(['signer', 'status', '--pid-file', 'test/fixtures/nonexistent-honey-signer-contract.pid', '--json'], success.io);
     expect(successCode).toBe(0);
     expect(success.stderr).toBe('');
     const successParsed = JSON.parse(success.stdout);

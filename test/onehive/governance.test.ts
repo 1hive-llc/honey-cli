@@ -6,7 +6,7 @@ import {
   readConvictionProposal
 } from '../../src/onehive/tools/governance.js';
 import type { ChainClient, ContractReadRequest, ContractSimulationRequest } from '../../src/onehive/clients/chain.js';
-import type { HexAddress, HexData, TxPreview } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 const from = '0x1111111111111111111111111111111111111111' as HexAddress;
 const beneficiary = '0x2222222222222222222222222222222222222222' as HexAddress;
@@ -35,6 +35,7 @@ function fakeClient(options: FakeOptions = {}): ChainClient & { calls: string[] 
     },
     async readContract<T = unknown>(request: ContractReadRequest): Promise<T> {
       calls.push(`read:${request.functionName}`);
+      if (request.functionName === 'ABSTAIN_PROPOSAL_ID') return 0n as T;
       if (request.functionName === 'getProposal') {
         const status = options.executed ? 3 : options.open === false ? 2 : 0;
         return [100n, false, beneficiary, 50n, 25n, 123n, 0n, status, from, 200n] as T;
@@ -58,7 +59,7 @@ describe('Conviction Voting governance helpers', () => {
     const proposal = await readConvictionProposal({ proposalId: '212' }, client);
 
     expect(proposal).toMatchObject({ proposalId: '212', open: false, executed: true, status: 'Executed', statusCode: 3, requestedAmount: '100', beneficiary });
-    expect(client.calls).toEqual(['getChainId', 'read:getProposal']);
+    expect(client.calls).toEqual(['getChainId', 'read:getProposal', 'read:ABSTAIN_PROPOSAL_ID']);
   });
 
   it('builds and simulates addProposal calldata preview', async () => {

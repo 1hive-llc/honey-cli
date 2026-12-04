@@ -28,3 +28,5 @@ tx-preview*.json
 
 *.log
 .DS_Store
+
+/test/.scratch-*

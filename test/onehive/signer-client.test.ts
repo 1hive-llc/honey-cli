@@ -3,7 +3,7 @@ import { HONEYSWAP } from '../../src/onehive/addresses.js';
 import { buildTxPreview } from '../../src/onehive/clients/tx.js';
 import { requestExternalSignature } from '../../src/onehive/signer-client.js';
 import { buildSignerRequest } from '../../src/onehive/signer-protocol.js';
-import type { HexAddress, HexData } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData } from '@1hive/honey-sdk/onehive/schemas';
 
 const from = '0x1111111111111111111111111111111111111111' as HexAddress;
 
@@ -15,15 +15,15 @@ function request() {
 describe('external signer client', () => {
   it('returns validated submitted responses', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ version: 1, requestId: 'request-1', status: 'submitted', txHash: '0xabc' }), { status: 200 }));
-    const result = await requestExternalSignature(request(), { fetchImpl, url: 'http://signer.local' });
+    const result = await requestExternalSignature(request(), { fetchImpl, url: 'https://signer.example.invalid' });
 
     expect(result).toMatchObject({ status: 'submitted', txHash: '0xabc' });
-    expect(fetchImpl).toHaveBeenCalledWith('http://signer.local/v1/sign', expect.objectContaining({ method: 'POST' }));
+    expect(fetchImpl).toHaveBeenCalledWith('https://signer.example.invalid/v1/sign', expect.objectContaining({ method: 'POST' }));
   });
 
   it('rejects mismatched request IDs and malformed responses', async () => {
-    await expect(requestExternalSignature(request(), { url: 'http://signer.local', fetchImpl: async () => new Response(JSON.stringify({ version: 1, requestId: 'other-request', status: 'rejected' }), { status: 200 }) })).rejects.toThrow(/requestId/);
-    await expect(requestExternalSignature(request(), { url: 'http://signer.local', fetchImpl: async () => new Response('not json', { status: 200 }) })).rejects.toThrow(/malformed JSON/);
+    await expect(requestExternalSignature(request(), { url: 'https://signer.example.invalid', fetchImpl: async () => new Response(JSON.stringify({ version: 1, requestId: 'other-request', status: 'rejected' }), { status: 200 }) })).rejects.toThrow(/requestId/);
+    await expect(requestExternalSignature(request(), { url: 'https://signer.example.invalid', fetchImpl: async () => new Response('not json', { status: 200 }) })).rejects.toThrow(/malformed JSON/);
   });
 
   it('redacts signer endpoint secrets in errors', async () => {

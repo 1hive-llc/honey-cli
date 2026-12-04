@@ -49,7 +49,7 @@ describe('standalone Honey CLI boundaries', () => {
 
   it('keeps CLI entrypoints on the public protocol seam', () => {
     const cliFiles = ['src/honey-cli.ts', 'src/honey-signer.ts'];
-    expectNoMatchingImport(cliFiles, /extensions\/|skills\/|prompts\//, 'CLI must not import Pi/Bee package internals');
+    expectNoMatchingImport(cliFiles, /extensions\/|skills\/|prompts\//, 'CLI entrypoints use the tool registry and released SDK exports');
     expect(read('src/honey-cli.ts')).toContain("from './onehive/index.js'");
     expect(read('src/honey-cli.ts')).not.toMatch(/from ['"]\.\/onehive\/(?:tools|clients|abis)\//);
   });
