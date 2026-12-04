@@ -455,7 +455,7 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
       result = await readConfiguredProposalPage(manifestPath, Number(dispatch.input.chainId), page);
     } else if (dispatch.toolName === 'onehive_walletconnect_pair' && dispatch.input.waitForApproval) {
       result = await walletConnectPair(dispatch.input, {
-        onQr: ({ qrTerminal, qrPath }) => stdout.write(`${qrTerminal}\nQR image: ${qrPath}\nWaiting for wallet approval...\n`)
+        onQr: ({ qrTerminal, qrPath }) => { stdout.write(`${qrTerminal}\nQR image: ${qrPath}\nWaiting for wallet approval...\n`); }
       });
     } else if (dispatch.toolName === 'onehive_tx_submit' && manifestPath && flags.manifest !== undefined) {
       result = await submitTxPreview(dispatch.input as Parameters<typeof submitTxPreview>[0], { manifestPath });
