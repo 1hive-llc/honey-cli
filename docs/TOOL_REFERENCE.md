@@ -110,7 +110,7 @@ Failures are intentionally fail-closed for write paths. A failure result means c
 
 ## Agent integration boundary
 
-Pi/Bee or other agent packages may wrap this CLI for workflow/user-intent checks, but those wrappers are not part of this repository and are not separate signing authorities. Final authorization remains in the external Safe wallet, interactive keystore unlock, or signer-daemon policy.
+Automation can use the CLI to collect intent and present previews. Final authorization belongs to the WalletConnect wallet, interactive keystore unlock, or signer-daemon policy.
 
 ## Kleros candidate inspection
 
