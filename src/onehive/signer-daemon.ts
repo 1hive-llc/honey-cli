@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { appendFile, mkdir, rm } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -10,6 +10,7 @@ import { evaluateKeystorePolicy, loadKeystorePolicy } from './keystore-policy.js
 import { checkCliReceipt } from './shared-policy.js';
 import { hasFailedPolicy } from './policy.js';
 import { signerRequestSchema, signerResponseSchema, type SignerRequest, type SignerResponse } from './signer-protocol.js';
+import { bearerAuthenticator, loopbackHost, readSignerToken } from './signer-auth.js';
 import { preflightSubmitPreview } from './tools/tx-preflight.js';
 import type { HexAddress, HexData, PolicyCheck, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
@@ -109,15 +110,30 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export async function startSignerDaemon(input: { signer: UnlockedSigner; host?: string; port?: number; socketPath?: string; deps?: SignerDaemonDeps }): Promise<{ close(): Promise<void>; url: string; socketPath?: string }> {
+async function tcpAuthentication(host: string, tokenFile: string | undefined) {
+  if (!loopbackHost(host) || host === '[::1]') throw new Error('Signer TCP listeners must bind to loopback.');
+  if (!tokenFile) throw new Error('Signer TCP listeners require HONEY_SIGNER_TOKEN_FILE.');
+  return bearerAuthenticator(await readSignerToken(tokenFile));
+}
+
+export async function startSignerDaemon(input: { signer: UnlockedSigner; host?: string; port?: number; socketPath?: string; tokenFile?: string; deps?: SignerDaemonDeps }): Promise<{ close(): Promise<void>; url: string; socketPath?: string }> {
   const socketPath = input.socketPath ?? process.env.HONEY_SIGNER_SOCKET;
   const host = input.host ?? process.env.HONEY_SIGNER_HOST ?? '127.0.0.1';
   const port = input.port ?? Number(process.env.HONEY_SIGNER_PORT ?? 19777);
+  const tokenFile = input.tokenFile ?? process.env.HONEY_SIGNER_TOKEN_FILE;
+  const authenticate = socketPath ? undefined : await tcpAuthentication(host, tokenFile);
+  let ready = false;
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('content-type', 'application/json');
     if (req.method !== 'POST' || req.url !== '/v1/sign') {
       res.statusCode = 404;
       res.end(JSON.stringify({ error: 'not_found' }));
+      return;
+    }
+    if (!ready || (authenticate && !authenticate(req.headers.authorization))) {
+      res.statusCode = 401;
+      res.setHeader('www-authenticate', 'Bearer');
+      res.end(JSON.stringify({ error: 'unauthorized' }));
       return;
     }
     try {
@@ -130,15 +146,32 @@ export async function startSignerDaemon(input: { signer: UnlockedSigner; host?: 
     }
   });
   if (socketPath) {
-    await mkdir(dirname(socketPath), { recursive: true });
-    await rm(socketPath, { force: true });
+    const parent = dirname(socketPath);
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    const directory = await stat(parent);
+    if ((directory.mode & 0o022) || (process.getuid && directory.uid !== process.getuid())) {
+      throw new Error('Signer socket requires an operator-owned directory without group or other write access.');
+    }
   }
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     if (socketPath) server.listen(socketPath, () => resolve());
     else server.listen(port, host, () => resolve());
   });
-  return { url: socketPath ? `unix:${socketPath}` : `http://${host}:${port}`, ...(socketPath ? { socketPath } : {}), close: () => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) };
+  const close = () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  if (socketPath) {
+    try {
+      await chmod(socketPath, 0o600);
+    } catch {
+      await close();
+      throw new Error('Could not restrict signer socket permissions.');
+    }
+  }
+  ready = true;
+  const address = server.address();
+  const resolvedPort = typeof address === 'object' && address ? address.port : port;
+  const urlHost = host === '::1' ? '[::1]' : host;
+  return { url: socketPath ? `unix:${socketPath}` : `http://${urlHost}:${resolvedPort}`, ...(socketPath ? { socketPath } : {}), close };
 }
 
 export async function unlockSignerFromKeystore(identifier: string, dir?: string, passphraseProvider?: (label: string) => Promise<string>): Promise<UnlockedSigner> {

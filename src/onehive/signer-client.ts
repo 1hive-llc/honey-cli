@@ -1,3 +1,4 @@
+import { loopbackHost, readSignerToken } from './signer-auth.js';
 import { request as httpRequest } from 'node:http';
 import { signerResponseSchema, type SignerRequest, type SignerResponse } from './signer-protocol.js';
 
@@ -5,6 +6,7 @@ export type SignerClientOptions = {
   url?: string;
   socketPath?: string;
   timeoutMs?: number;
+  tokenFile?: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -61,12 +63,22 @@ export async function requestExternalSignature(request: SignerRequest, options: 
 
   const base = signerUrl(options.url).replace(/\/+$/, '');
   const endpoint = `${base}/v1/sign`;
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const tokenFile = options.tokenFile ?? process.env.HONEY_SIGNER_TOKEN_FILE;
+  if (tokenFile) {
+    const url = URL.parse(endpoint);
+    if (!url || url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopbackHost(url.hostname)))) {
+      throw new Error('Signer bearer authentication requires HTTPS or loopback HTTP without URL credentials.');
+    }
+    headers.authorization = `Bearer ${await readSignerToken(tokenFile)}`;
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await (options.fetchImpl ?? fetch)(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
+      redirect: 'error',
       body: JSON.stringify(request),
       signal: controller.signal
     });
