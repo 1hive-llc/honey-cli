@@ -4,11 +4,17 @@ Honey CLI reads Honey governance and dispute state, builds unsigned transaction
 previews, and hands confirmed requests to an approved signer. It uses the Honey
 SDK for protocol operations and includes a standalone, preview-only browser desk.
 
+## Start here
+
+- **See it running:** [preview.1hive.org](https://preview.1hive.org) is the Honey app on a test DAO. It uses DEMOHNY, a test token with no value. Wallets that held HNY on 28 November 2026 received some; if yours didn't, ask in the 1Hive Discord.
+- **Using an agent?** Point it at this repository and have it read [`.honey`](.honey) first. It lists the commands, checks and rules for working here.
+- **Found a problem or have an idea?** [Open an issue](https://github.com/1hive-llc/honey-cli/issues/new/choose) in this repository. Bugs, confusing wording and ideas are all welcome.
+- **Want to change something?** Read [CONTRIBUTING.md](CONTRIBUTING.md). Every pull request needs one maintainer review.
+
 ## Install
 
-Use Node 22 or later. The SDK is pinned to a Git tag and currently requires Git
-read access to `1hive-llc/honey-sdk`. Configure access through your Git
-credential helper before installing.
+Use Node 22 or later. The SDK is pinned to a Git tag of
+[`1hive-llc/honey-sdk`](https://github.com/1hive-llc/honey-sdk).
 
 ```sh
 npm ci --ignore-scripts
