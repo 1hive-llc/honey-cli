@@ -30,3 +30,5 @@ tx-preview*.json
 .DS_Store
 
 /test/.scratch-*
+
+/signer.token

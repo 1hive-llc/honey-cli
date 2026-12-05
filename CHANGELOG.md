@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Breaking change for signer TCP listeners. Bind to loopback and set
+  `HONEY_SIGNER_TOKEN_FILE` for the daemon and its CLI client. The daemon
+  authenticates requests before reading the signer v1 body.
+- Restrict local signer sockets to the operator and refuse to replace an
+  existing path.
+
 - Use Honey SDK v0.1.0 for protocol reads, transaction builders and fresh checks.
 - Fix Agreement challenge labels. State 3 is Rejected and state 4 is Accepted.
 - Remove `demo compare`, `demo case`, `demo identity` and `demo account`.
