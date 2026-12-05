@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ChainClient } from '../../src/onehive/clients/chain.js';
-import { readJuryTiming } from '../../src/web/jury-timing.js';
+import { readJuryTiming } from '@1hive/honey-sdk/web/jury-timing';
 
 const core = '0x1111111111111111111111111111111111111111' as const;
 const kit = '0x2222222222222222222222222222222222222222' as const;
 function view(period = 'vote') {
-  return { core, kit, coreId: 5n, courtId: '1', timesPerPeriod: [8n, 9n, 10n, 11n] as const, drawn: true,
-    jury: { period, kitActive: true, paused: false, roundId: '0', hiddenVotes: false, seats: [], canPreview: false } };
+  return { core, kit, blockNumber: 1n, coreId: 5n, courtId: '1', timesPerPeriod: [8n, 9n, 10n, 11n] as const, drawn: true,
+    jury: { period, kitActive: true, paused: false, roundId: '0', hiddenVotes: false, seats: [], canPreview: false, votesCast: null, totalSeats: '0', stakeAtRiskRaw: null, feePoolRaw: null, feeToken: core, riskToken: null } };
 }
 function client(phase: number, extra: Record<string, unknown> = {}) {
   const reads: Record<string, unknown> = { disputes: [1n, core, phase, false, 100n], arbitrationPauseGracePeriodEnd: 0n, ...extra };

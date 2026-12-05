@@ -1,7 +1,7 @@
 import { custom, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { captureCourtRecording } from '../../src/kleros-court/capture.js';
-import { coreAbi } from '../../src/kleros-court/abis.js';
+import { coreAbi } from '@1hive/honey-sdk/kleros-abis';
 import { caseFixture, caseRequest, core } from './fixture.js';
 
 const input = { command: 'resolve', ...caseRequest };

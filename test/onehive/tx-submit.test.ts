@@ -1,29 +1,37 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HONEYSWAP } from '../../src/onehive/addresses.js';
+import { parseAbi, encodeFunctionData } from 'viem';
+import { checkTransaction, type CheckReader } from '@1hive/honey-sdk/check-transaction';
+import { LOCAL_FORK_SOURCE, type Deployment } from '@1hive/honey-sdk/deployments';
+import { previewIntent } from '@1hive/honey-sdk/onehive/preview-intent';
 import type { ChainClient } from '../../src/onehive/clients/chain.js';
 import { buildTxPreview } from '../../src/onehive/clients/tx.js';
 import { createEncryptedKeystore } from '../../src/onehive/keystore.js';
+import { preflightSubmitPreview } from '../../src/onehive/tools/tx-preflight.js';
 import { simulateTxPreview, submitTxPreview } from '../../src/onehive/tools/tx-submit.js';
-import type { HexAddress, HexData, TxPreview } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
+
+import { temporaryFixtureDirectory } from '../temp-fixtures.js';
 
 const from = '0x1111111111111111111111111111111111111111' as HexAddress;
 const safe = '0x2222222222222222222222222222222222222222' as HexAddress;
+const target = '0x3333333333333333333333333333333333333333' as HexAddress;
+const repAbi = parseAbi(['function voteOnBehalfOf(uint256,bool,address[])']);
+const hash = `0x${'1'.repeat(64)}` as HexData;
 const keystorePrivateKey = `0x${'0123456789abcdef'.repeat(4)}` as HexData;
 const keystoreAddress = '0xFCAd0B19bB29D4674531d6f115237E16AfCE377c' as HexAddress;
 
 function tx(overrides: Partial<TxPreview> = {}): TxPreview {
   const preview = buildTxPreview({
-    chainId: 100,
+    chainId: 31337,
     from,
-    to: HONEYSWAP.ROUTER,
-    data: '0x38ed17390000000000000000000000000000000000000000000000000000000000000000' as HexData,
-    contractName: 'HoneyswapRouter02',
-    method: 'swapExactTokensForTokens',
-    args: {},
-    humanSummary: 'Swap preview.',
+    to: target,
+    data: encodeFunctionData({ abi: repAbi, functionName: 'voteOnBehalfOf', args: [1n, true, [from]] }),
+    contractName: 'DisputableVoting',
+    method: 'voteOnBehalfOf',
+    args: { voteId: '1', supports: true, principal: from },
+    humanSummary: 'Vote on behalf of a principal.',
     risk: 'high'
   });
   preview.simulation = { status: 'success', gasEstimate: '12345' };
@@ -40,9 +48,9 @@ function tx(overrides: Partial<TxPreview> = {}): TxPreview {
 type FakeOptions = { chainId?: number; bytecode?: HexData | undefined; callFails?: boolean; gasFails?: boolean; txHash?: HexData };
 function fakeClient(options: FakeOptions = {}): ChainClient {
   return {
-    chainId: 100,
+    chainId: 31337,
     rpcUrl: 'mock://gnosis',
-    async getChainId() { return options.chainId ?? 100; },
+    async getChainId() { return options.chainId ?? 31337; },
     async getBytecode() { return options.bytecode === undefined ? '0x60016000' as HexData : options.bytecode; },
     async readContract<T = unknown>() { throw new Error('not used'); },
     async simulateContract() { return { status: 'success' as const, gasEstimate: 12345n }; },
@@ -52,40 +60,64 @@ function fakeClient(options: FakeOptions = {}): ChainClient {
   };
 }
 
+function depsFor(client: ChainClient) {
+  const deployment: Deployment = { label: 'local-fork', chainId: 31337, checkpoint: { blockNumber: LOCAL_FORK_SOURCE.blockNumber + 1n, blockHash: hash }, sourceCheckpoint: LOCAL_FORK_SOURCE, contracts: { DecisionVoting: { address: target, proxy: { kernel: safe, appId: hash, implementation: from } } }, collateralSpender: target, agreementArbitrators: [from] };
+  const reader: CheckReader = {
+    getChainId: () => client.getChainId(), async getBlockHash(block) { return block === LOCAL_FORK_SOURCE.blockNumber ? LOCAL_FORK_SOURCE.blockHash : hash; }, getCode: (address) => client.getBytecode(address),
+    async getProxyKernel() { return safe; }, async getProxyAppId() { return hash; }, async getApp() { return from; }, async getUupsImplementation() { return from; },
+    async latestBlock() { return { number: LOCAL_FORK_SOURCE.blockNumber + 2n, hash }; }, async agreementArbitrator() { return from; }, async agreementDispute() { return 1n; }, async keeperSortition() { return from; }, async checkIdentityBindings() {}, async casePeriod() { return 2; }, async checkBallotBinding() {}, async requiredApproval() { return { required: 1n, allowance: 0n }; },
+    async simulate(value) { if (!client.call) throw new Error('eth_call is unavailable.'); const call = { ...value, value: value.value.toString() }; await client.call(call); const gas = await client.estimateGas(call); return { success: true, gas, effects: { before: 0n, after: 1n } }; }
+  };
+  return { client, sharedCheck: async (preview: TxPreview) => checkTransaction({ intent: previewIntent(preview, { collateral: target }), from: preview.from!, deployment, gasCap: 100_000n, reader }), receiptCheck: async () => ({ status: 'success' as const, blockNumber: '2', gasUsed: '12345' }) };
+}
+
 async function auditPath() {
-  const dir = await mkdtemp(join(tmpdir(), 'onehive-audit-'));
+  const dir = await temporaryFixtureDirectory('onehive-audit-');
   return join(dir, 'audit.log');
 }
 
 describe('transaction simulation and handoff', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
   it('simulates a transaction preview with eth_call and gas estimate', async () => {
-    const result = await simulateTxPreview({ tx: tx({ simulation: { status: 'not-run' } }) }, { client: fakeClient(), auditLogPath: await auditPath() });
+    const result = await simulateTxPreview({ tx: tx({ simulation: { status: 'not-run' } }) }, { ...depsFor(fakeClient()), auditLogPath: await auditPath() });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.simulation).toEqual({ status: 'success', gasEstimate: '12345' });
-    expect(result.data?.policy.checks.some((check) => check.name === 'target-bytecode' && check.status === 'pass')).toBe(true);
+    expect(result.data?.simulation).toMatchObject({ status: 'success', gasEstimate: '12345' });
+    expect(result.data?.policy.checks.some((check) => check.name === 'shared-transaction-check' && check.status === 'pass')).toBe(true);
+  });
+
+  it('refuses simulation and submission when eth_call is unavailable', async () => {
+    const client = fakeClient();
+    delete client.call;
+    const simulation = await simulateTxPreview({ tx: tx() }, { ...depsFor(client), auditLogPath: await auditPath() });
+    expect(simulation.ok).toBe(false);
+    expect(simulation.error?.details).toMatchObject({ simulation: { status: 'revert', revertReason: 'eth_call is unavailable.' } });
+    const preview = tx();
+    const submission = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(client), auditLogPath: await auditPath() });
+    expect(submission.ok).toBe(false);
+    expect(submission.error?.code).toBe('policy_blocked');
   });
 
   it('returns structured failure on simulation revert', async () => {
-    const result = await simulateTxPreview({ tx: tx({ simulation: { status: 'not-run' } }) }, { client: fakeClient({ callFails: true }), auditLogPath: await auditPath() });
+    const result = await simulateTxPreview({ tx: tx({ simulation: { status: 'not-run' } }) }, { ...depsFor(fakeClient({ callFails: true })), auditLogPath: await auditPath() });
 
     expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('simulation_reverted');
+    expect(result.error?.code).toBe('policy_blocked');
     expect(result.error?.details).toMatchObject({ simulation: { status: 'revert' } });
   });
 
   it('fails wrong chain simulation', async () => {
-    const result = await simulateTxPreview({ tx: tx() }, { client: fakeClient({ chainId: 10200 }), auditLogPath: await auditPath() });
+    const result = await simulateTxPreview({ tx: tx() }, { ...depsFor(fakeClient({ chainId: 10200 })), auditLogPath: await auditPath() });
 
     expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('wrong_chain');
+    expect(result.error?.code).toBe('policy_blocked');
   });
 
   it('fails closed when target bytecode is missing', async () => {
-    const result = await simulateTxPreview({ tx: tx({ simulation: { status: 'not-run' } }) }, { client: fakeClient({ bytecode: '0x' }), auditLogPath: await auditPath() });
+    const result = await simulateTxPreview({ tx: tx({ simulation: { status: 'not-run' } }) }, { ...depsFor(fakeClient({ bytecode: '0x' })), auditLogPath: await auditPath() });
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('policy_blocked');
@@ -103,16 +135,40 @@ describe('transaction simulation and handoff', () => {
 
   it('blocks dev private key mode on mainnet', async () => {
     const path = await auditPath();
-    const result = await submitTxPreview({ tx: tx(), confirmationPhrase: tx().policy.confirmationPhrase, signerMode: 'dev-private-key' }, { auditLogPath: path });
+    const mainnet = tx({ chainId: 100 });
+    const result = await submitTxPreview({ tx: mainnet, confirmationPhrase: mainnet.policy.confirmationPhrase!, signerMode: 'dev-private-key' }, { auditLogPath: path });
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('signer_mode_blocked');
   });
 
+  it('allows only a checked test-dao deployment through human wallet preflight on chain 100', async () => {
+    const preview = tx({chainId:100, deployment:'test-dao'});
+    const checked = await depsFor(fakeClient()).sharedCheck(tx());
+    const check = async () => ({...checked, deployment:'test-dao' as const});
+    const accepted = await preflightSubmitPreview({tx:preview, signerMode:'walletconnect', check});
+    expect(accepted.checked?.deployment).toBe('test-dao');
+    expect(accepted.checks[0]?.status).toBe('pass');
+    const production = await preflightSubmitPreview({tx:preview, signerMode:'walletconnect', check:async()=>({...checked, deployment:'production' as const})});
+    expect(production.checks[0]).toMatchObject({status:'fail',detail:'Shared check did not match the preview.'});
+    const automated = await preflightSubmitPreview({tx:preview, signerMode:'external-signer', check});
+    expect(automated.checks[0]).toMatchObject({status:'fail',detail:'Signing is restricted to local fork chain 31337.'});
+  });
+
+  it('refuses automated and external signers on test DAO before any shared check', async () => {
+    const preview = tx({ chainId: 100, deployment: 'test-dao' });
+    const sharedCheck = vi.fn();
+    for (const signerMode of ['external-signer', 'signer-daemon', 'keystore'] as const) {
+      const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode }, { auditLogPath: await auditPath(), sharedCheck, ...(signerMode === 'keystore' ? { keystorePassphrase: 'synthetic' } : {}) });
+      expect(result.error?.message).toBe('Automated signing requires a verified local fork.');
+    }
+    expect(sharedCheck).not.toHaveBeenCalled();
+  });
+
   it('recomputes simulation before handoff instead of trusting stale preview status', async () => {
     const path = await auditPath();
     const staleTx = tx({ simulation: { status: 'not-run' } });
-    const result = await submitTxPreview({ tx: staleTx, confirmationPhrase: staleTx.policy.confirmationPhrase, safeAddress: safe }, { client: fakeClient(), auditLogPath: path });
+    const result = await submitTxPreview({ tx: staleTx, confirmationPhrase: staleTx.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient()), auditLogPath: path, walletConnectClient: { find: () => [], connect: async () => ({ uri: 'wc:abc@2?relay-protocol=irn&symKey=def', approval: async () => ({ topic: 'unused', namespaces: {} }) }), request: async () => { throw new Error('not used'); } } });
 
     expect(result.ok).toBe(true);
     expect(result.data?.status).toBe('proposed');
@@ -121,42 +177,139 @@ describe('transaction simulation and handoff', () => {
   it('blocks when recomputed submit-time simulation reverts despite forged preview success', async () => {
     const path = await auditPath();
     const forged = tx({ simulation: { status: 'success', gasEstimate: '999999' } });
-    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase, signerMode: 'safe' }, { client: fakeClient({ callFails: true }), auditLogPath: path });
+    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient({ callFails: true })), auditLogPath: path });
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('policy_blocked');
-    expect(result.error?.details).toMatchObject({ checks: expect.arrayContaining([expect.objectContaining({ name: 'simulation', status: 'fail' })]) });
+    expect(result.error?.details).toMatchObject({ checks: expect.arrayContaining([expect.objectContaining({ name: 'shared-transaction-check', status: 'fail' })]) });
   });
 
   it('blocks forged preview policy checks when calldata selector is not ABI-locked', async () => {
     const path = await auditPath();
     const forged = tx({ data: '0xdeadbeef' as HexData });
-    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase, signerMode: 'safe' }, { client: fakeClient(), auditLogPath: path });
+    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient()), auditLogPath: path });
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('policy_blocked');
-    expect(result.error?.details).toMatchObject({ checks: expect.arrayContaining([expect.objectContaining({ name: 'abi-lock', status: 'fail' }), expect.objectContaining({ name: 'selector-known', status: 'fail' })]) });
+    expect(result.error?.details).toMatchObject({ checks: expect.arrayContaining([expect.objectContaining({ name: 'shared-transaction-check', status: 'fail' })]) });
   });
 
-  it('returns a Safe handoff without signing when no signer is selected', async () => {
+  it('refuses Safe handoff under the approved v1 account policy', async () => {
+    const preview = tx();
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'safe', safeAddress: safe }, { ...depsFor(fakeClient()), auditLogPath: await auditPath() });
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('signer_mode_blocked');
+  });
+
+  it('returns a real WalletConnect pairing QR when no approved session exists', async () => {
     const path = await auditPath();
     const preview = tx();
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, safeAddress: safe }, { client: fakeClient(), auditLogPath: path });
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      auditLogPath: path,
+      ...depsFor(fakeClient()),
+      walletConnectClient: {
+        find: () => [],
+        connect: async () => ({ uri: 'wc:abc@2?relay-protocol=irn&symKey=def', approval: async () => ({ topic: 'unused', namespaces: {} }) }),
+        request: async () => { throw new Error('request should not be called without an approved session'); }
+      }
+    });
 
     expect(result.ok).toBe(true);
     expect(result.data?.status).toBe('proposed');
-    expect(result.data?.safeUrl).toContain('app.safe.global');
-    expect(result.data?.handoff).toMatchObject({ to: HONEYSWAP.ROUTER, value: '0' });
+    expect(result.data?.walletConnectQrPath).toContain('.pi/sessions/walletconnect-qr/');
+    expect(result.data?.walletConnectQrTerminal).toBeTruthy();
+    expect(result.data?.handoff).toMatchObject({ walletConnect: { chainId: 'eip155:31337', requiredMethods: ['eth_sendTransaction'], qrPath: expect.any(String) } });
+  });
+
+  it('lists persistent WalletConnect sessions from the configured client', async () => {
+    const { walletConnectSessions } = await import('../../src/onehive/tools/tx-submit.js');
+    const result = await walletConnectSessions({
+      walletConnectClient: {
+        find: () => [],
+        connect: async () => { throw new Error('not used'); },
+        request: async () => { throw new Error('not used'); },
+        session: { values: [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } }, peer: { metadata: { name: 'Test Wallet' } } }] }
+      }
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.sessions[0]).toMatchObject({ topic: 'topic-1', accounts: [`eip155:31337:${from}`], peerName: 'Test Wallet' });
+  });
+
+  it('hands a checked test-dao transaction only to the matching human wallet', async () => {
+    const preview = tx({chainId:100, deployment:'test-dao'}), deps = depsFor(fakeClient());
+    const checked = await deps.sharedCheck(tx());
+    const requests: unknown[] = [];
+    const result = await submitTxPreview({tx:preview, confirmationPhrase:preview.policy.confirmationPhrase!, signerMode:'walletconnect'}, {
+      auditLogPath:await auditPath(), walletConnectRequestDir:await temporaryFixtureDirectory('honey-wc-test-dao-'),
+      sharedCheck:async()=>({...checked,deployment:'test-dao'}), receiptCheck:deps.receiptCheck,
+      walletConnectClient:{
+        find:()=>[{topic:'synthetic',namespaces:{eip155:{accounts:[`eip155:100:${from}`],methods:['eth_sendTransaction'],chains:['eip155:100'],events:[]}}}],
+        connect:async()=>{throw Error('unexpected pairing');},
+        request:async <T = unknown>(request: {topic:string;chainId:string;request:{method:string;params:unknown[]}})=>{requests.push(request); return `0x${'b'.repeat(64)}` as T;}
+      }
+    });
+    expect(result.ok).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({chainId:'eip155:100',request:{method:'eth_sendTransaction',params:[{from,to:target}]}});
+  });
+
+  it('requests a WalletConnect wallet transaction when an approved session exists', async () => {
+    const path = await auditPath();
+    const preview = tx();
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      auditLogPath: path,
+      ...depsFor(fakeClient()),
+      walletConnectClient: {
+        find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
+        connect: async () => { throw new Error('connect should not be called with an approved session'); },
+        request: async <T = unknown>({ request }: { topic: string; chainId: string; request: { method: string; params: unknown[] } }) => {
+          expect(request.method).toBe('eth_sendTransaction');
+          expect(request.params[0]).toMatchObject({ from, to: target, value: '0x0' });
+          return '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as T;
+        }
+      }
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.status).toBe('submitted');
+    expect(result.data?.walletConnectSessionTopic).toBe('topic-1');
+    expect(result.data?.txHash).toMatch(/^0xbb/);
+    expect(result.data?.walletConnectRequestId).toMatch(/^[a-f0-9]{24}$/);
     const log = await readFile(path, 'utf8');
-    expect(log).toContain('proposed');
     expect(log).not.toContain(preview.policy.confirmationPhrase);
   });
 
-  it('rejects unsupported signer modes from untyped JSON without a handoff', async () => {
+  it('blocks automatic resend of ambiguous WalletConnect requests', async () => {
+    const path = await auditPath();
+    const dir = await temporaryFixtureDirectory('onehive-wc-requests-');
     const preview = tx();
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, signerMode: 'walletconnect' as never }, { client: fakeClient(), auditLogPath: await auditPath() });
-    expect(result.error?.code).toBe('handoff_not_supported');
-    expect(result.data).toBeUndefined();
+    const first = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      auditLogPath: path,
+      walletConnectRequestDir: dir,
+      ...depsFor(fakeClient()),
+      walletConnectClient: {
+        find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
+        connect: async () => { throw new Error('connect should not be called'); },
+        request: async () => { throw new Error('wallet closed before hash was recorded'); }
+      }
+    });
+    expect(first.ok).toBe(false);
+    expect(first.error?.code).toBe('walletconnect_request_ambiguous');
+
+    const second = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      auditLogPath: path,
+      walletConnectRequestDir: dir,
+      ...depsFor(fakeClient()),
+      walletConnectClient: {
+        find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
+        connect: async () => { throw new Error('connect should not be called'); },
+        request: async <T = unknown>() => '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' as T
+      }
+    });
+
+    expect(second.ok).toBe(false);
+    expect(second.error?.code).toBe('walletconnect_request_ambiguous');
   });
 
   it('reports malformed receipt RPC responses clearly', async () => {
@@ -164,6 +317,13 @@ describe('transaction simulation and handoff', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>bad gateway</html>', { status: 502, statusText: 'Bad Gateway' })));
 
     await expect(waitForTxReceipt({ chainId: 100, txHash: '0xabc', timeoutMs: 1, pollIntervalMs: 1 })).rejects.toThrow(/HTTP 502/);
+  });
+
+  it('does not expose a keyed RPC URL on receipt errors', async () => {
+    const { waitForTxReceipt } = await import('../../src/onehive/tools/tx-submit.js');
+    vi.stubEnv('GNOSIS_RPC_URL', 'https://example.invalid/synthetic-secret');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('synthetic-secret', {status:502})));
+    await expect(waitForTxReceipt({chainId:100, txHash:'0xabc', timeoutMs:1})).rejects.toMatchObject({message:'RPC eth_getTransactionReceipt HTTP 502.'});
   });
 
   it('reports missing JSON-RPC result fields clearly', async () => {
@@ -175,10 +335,10 @@ describe('transaction simulation and handoff', () => {
 
   it('submits with dev-private-key only on local fork chain', async () => {
     const path = await auditPath();
-    const preview = tx({ chainId: 31337 });
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, signerMode: 'dev-private-key' }, {
+    const preview = tx({ chainId: 31337, from: keystoreAddress });
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'dev-private-key' }, {
       auditLogPath: path,
-      client: fakeClient({ chainId: 31337 }),
+      ...depsFor(fakeClient({ chainId: 31337 })),
       devPrivateKey: keystorePrivateKey
     });
 
@@ -192,15 +352,15 @@ describe('transaction simulation and handoff', () => {
 
   it('signs with encrypted keystore only after policy authorization', async () => {
     const path = await auditPath();
-    const dir = await mkdtemp(join(tmpdir(), 'onehive-keystore-submit-'));
+    const dir = await temporaryFixtureDirectory('onehive-keystore-submit-');
     await createEncryptedKeystore({ dir, label: 'bot', privateKey: keystorePrivateKey, passphrase: 'secret' });
     const policyPath = join(dir, 'policy.json');
-    await writeFile(policyPath, JSON.stringify({ version: 1, accounts: [{ label: 'bot', address: keystoreAddress, allowedChainIds: [100], allowedTargets: [HONEYSWAP.ROUTER], allowedSelectors: ['0x38ed1739'], allowedMethods: ['swapExactTokensForTokens'], maxValueWei: '0', maxRisk: 'high' }] }), 'utf8');
+    await writeFile(policyPath, JSON.stringify({ version: 1, accounts: [{ label: 'bot', address: keystoreAddress, allowedChainIds: [31337], allowedTargets: [target], allowedSelectors: [tx().data.slice(0, 10)], allowedMethods: ['voteOnBehalfOf'], maxValueWei: '0', maxRisk: 'high' }] }), 'utf8');
     const preview = tx({ from: keystoreAddress });
 
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, signerMode: 'keystore', keystoreAccount: 'bot' }, {
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'keystore', keystoreAccount: 'bot' }, {
       auditLogPath: path,
-      client: fakeClient(),
+      ...depsFor(fakeClient()),
       keystoreDir: dir,
       keystorePolicyPath: policyPath,
       keystorePassphrase: 'secret'
@@ -219,12 +379,12 @@ describe('transaction simulation and handoff', () => {
     const path = await auditPath();
     const preview = tx();
     let called = false;
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, signerMode: 'signer-daemon' }, {
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'signer-daemon' }, {
       auditLogPath: path,
-      client: fakeClient(),
+      ...depsFor(fakeClient()),
       externalSignerRequest: async (request) => {
         called = true;
-        expect(request.tx.to).toBe(HONEYSWAP.ROUTER);
+        expect(request.tx.to).toBe(target);
         expect(JSON.stringify(request)).not.toContain(preview.policy.confirmationPhrase);
         return { version: 1, requestId: request.requestId, status: 'submitted', txHash: '0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' };
       }
@@ -239,9 +399,9 @@ describe('transaction simulation and handoff', () => {
   it('surfaces external signer rejections', async () => {
     const path = await auditPath();
     const preview = tx();
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, signerMode: 'external-signer' }, {
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'external-signer' }, {
       auditLogPath: path,
-      client: fakeClient(),
+      ...depsFor(fakeClient()),
       externalSignerRequest: async (request) => ({ version: 1, requestId: request.requestId, status: 'rejected', message: 'policy denied' })
     });
 
@@ -251,13 +411,13 @@ describe('transaction simulation and handoff', () => {
 
   it('blocks encrypted keystore signing before decrypting when policy is missing', async () => {
     const path = await auditPath();
-    const dir = await mkdtemp(join(tmpdir(), 'onehive-keystore-submit-'));
+    const dir = await temporaryFixtureDirectory('onehive-keystore-submit-');
     await createEncryptedKeystore({ dir, label: 'bot', privateKey: keystorePrivateKey, passphrase: 'secret' });
     const preview = tx({ from: keystoreAddress });
 
-    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase, signerMode: 'keystore', keystoreAccount: 'bot' }, {
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'keystore', keystoreAccount: 'bot' }, {
       auditLogPath: path,
-      client: fakeClient(),
+      ...depsFor(fakeClient()),
       keystoreDir: dir,
       keystorePolicyPath: join(dir, 'missing-policy.json'),
       keystorePassphrase: 'secret'

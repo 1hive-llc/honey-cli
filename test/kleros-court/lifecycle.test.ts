@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
-import { classicAbi, coreAbi, sortitionAbi } from '../../src/kleros-court/abis.js';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
+import { classicAbi, coreAbi, sortitionAbi } from '@1hive/honey-sdk/kleros-abis';
 import { agreement, agreementId, base, caseFixture, caseRequest, classic, core, honey, juror, module,
   operator, other, stakingFixture } from './fixture.js';
 
@@ -49,5 +49,5 @@ it('follows Core case zero from a juror stake through an independently observed 
   expect(delivered.run('resolve', keeper).data).toMatchObject({ appliedAgreementRuling: null,
     preview: { to: agreement, decoded: { args: { disputeId: agreementId(0n).toString() } } } });
   expect(caseFixture({ id: 0n, period: 4, finalised: true, ruling: 4n, state: 3 }).run('settlement', keeper).data)
-    .toMatchObject({ adapterRuling: '4', appliedAgreementRuling: '4', challengeState: 'accepted' });
+    .toMatchObject({ adapterRuling: '4', appliedAgreementRuling: '4', challengeState: 'rejected' });
 });

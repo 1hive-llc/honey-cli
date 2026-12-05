@@ -15,7 +15,7 @@ export type SecretInput = {
 export async function readSecretFromTty(input: SecretInput): Promise<string> {
   const source = input.input ?? processStdin;
   const output = input.output ?? processStdout;
-  if (!source.isTTY || !output.isTTY) throw new Error('Interactive secret input requires a TTY. Use an external signer in non-interactive agent contexts.');
+  if (!source.isTTY || !output.isTTY) throw new Error('Interactive secret input requires a TTY. Use WalletConnect or an external signer in non-interactive agent contexts.');
 
   let muted = false;
   const mutableOutput = output as NodeJS.WritableStream & { write: (chunk: unknown, encoding?: unknown, cb?: unknown) => boolean };

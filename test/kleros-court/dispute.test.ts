@@ -1,7 +1,7 @@
 import { decodeFunctionData, parseAbi, zeroAddress, zeroHash } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { agreementAbi } from '../../src/onehive/abis/agreement.js';
-import { adapterAbi, classicAbi, coreAbi, sortitionAbi } from '../../src/kleros-court/abis.js';
+import { agreementAbi } from '@1hive/honey-sdk/abis/agreement';
+import { adapterAbi, classicAbi, coreAbi, sortitionAbi } from '@1hive/honey-sdk/kleros-abis';
 import { adapter, agreement, agreementId, app, caseFixture, caseRequest, classic, core, coreId, honey, juror,
   module, operator, other, submitter } from './fixture.js';
 
@@ -95,7 +95,7 @@ describe('open Classic round in an Agreement challenge', () => {
     expect(caseFixture({ period: 4, finalised: true, ruling: 3n }).run('execute-ruling', keeper).ok).toBe(false);
   });
 
-  it.each([[2n, 5, 'voided'], [3n, 4, 'rejected'], [4n, 3, 'accepted']] as const)(
+  it.each([[2n, 5, 'voided'], [3n, 4, 'accepted'], [4n, 3, 'rejected']] as const)(
     'resolves final Agreement ruling %s and distinguishes it from the applied %s state', (ruling, state, label) => {
       const f = caseFixture({ period: 4, finalised: true, ruling });
       const res = f.run('resolve', keeper);

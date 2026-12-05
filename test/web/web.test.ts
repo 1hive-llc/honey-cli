@@ -152,7 +152,7 @@ describe('Honey web query contract', () => {
     });
     vi.stubGlobal('fetch', mock);
     const live = liveDependencies(profile);
-    expect(live.client.sendTransaction).toBeUndefined();
+    expect(live.client).not.toHaveProperty('sendTransaction');
     const result = await query(profile, casePage, live);
     expect(result).toMatchObject({ block: String(block), scanned: 1, indexBlock: '7654312', coverage: 'page', rows: [{ state: 'Active Kleros case' }] });
     expect(new Set(deps.calls.map(c => c.method))).toEqual(new Set(['eth_chainId','eth_blockNumber','eth_call']));
@@ -169,7 +169,7 @@ describe('Honey web query contract', () => {
     expect(res.json()).toMatchObject({ mode: 'fixture', chainId: 31337, simulation: 'success', gas: '54321',
       method: 'addProposal', from: actor, block: null });
     expect(res.raw).not.toMatch(/confirmationPhrase|private-marker|calldata/);
-    expect(new Set(deps.calls.map(c => c.method))).toEqual(new Set(['eth_chainId','eth_getCode','eth_call','eth_estimateGas']));
+    expect(new Set(deps.calls.map(c => c.method))).toEqual(new Set(['eth_chainId','eth_getCode','eth_call','eth_estimateGas','eth_blockNumber']));
   });
   it('rejects malformed or cross-origin stake requests before routing', async () => {
     const { server, deps } = setup();
@@ -294,7 +294,7 @@ describe('local HTTP and startup boundary', () => {
     expect(p.env).not.toHaveProperty('AGENT_WALLET_ADDRESS');
     expect(p.env).not.toHaveProperty('NODE_OPTIONS');
     expect(p.env).not.toHaveProperty('HONEY_SIGNER_SOCKET');
-    for (const change of [{ GNOSIS_RPC_URL: '' }, { GNOSIS_RPC_URL: 'file:///tmp/input' }, { HONEY_WEB_CHAIN_ID: '1' },
+    for (const change of [{ GNOSIS_RPC_URL: '' }, { GNOSIS_RPC_URL: 'file:///profile/input' }, { HONEY_WEB_CHAIN_ID: '1' },
       { ONEHIVE_CONVICTION_VOTING: 'bad' }, { HONEY_WEB_ADAPTER: 'bad' }, { HONEY_WEB_PROPOSALS: '01' },
       { HONEY_WEB_PROPOSALS: String(2n ** 256n) }, { GARDENS_SUBGRAPH_URL: 'data:invalid' }]) {
       expect(() => parseProfile({ ...valid, ...change })).toThrow();

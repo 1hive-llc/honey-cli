@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { stderr as processStderr, stdout as processStdout } from 'node:process';
 import { startSignerDaemon, unlockSignerFromKeystore } from './onehive/signer-daemon.js';
 

@@ -1,3 +1,4 @@
+import { agreementRetrieveTool } from './tools/agreement-staking.js';
 import { agreementCourtStatusTool } from './tools/agreement-court.js';
 import { klerosStatusTool, klerosAdapterStatusTool, klerosStakeTool } from './tools/kleros.js';
 import type { ToolDefinition } from './tool-types.js';
@@ -11,7 +12,7 @@ import {
   governanceStakeTxTool,
   governanceWithdrawTxTool
 } from './tools/governance.js';
-import { decisionExecuteTxTool, decisionGetVoteTool, decisionNewVoteTxTool, decisionVoteTxTool } from './tools/decision.js';
+import { decisionExecuteTxTool, decisionListTool, decisionGetVoteTool, decisionNewVoteTxTool, decisionVoteTxTool } from './tools/decision.js';
 import {
   celesteChallengeActionTxTool,
   celesteCloseActionTxTool,
@@ -29,7 +30,7 @@ import {
   oracleUpdateCourtFeesTxTool,
   oracleUpdatePriceTxTool
 } from './tools/oracle.js';
-import { txSimulateTool, txSubmitTool } from './tools/tx-submit.js';
+import { txSimulateTool, txSubmitTool, walletConnectPairTool, walletConnectSessionsTool } from './tools/tx-submit.js';
 import {
   courtActivateTxTool,
   courtAppealTxTool,
@@ -46,10 +47,7 @@ import {
 } from './tools/court.js';
 
 /**
- * Neutral 1Hive/Honey tool catalog shared by the Pi extension adapter and the
- * Honey CLI. Keep Pi UI registration concerns out of this module so the CLI can
- * later move to a separate `honey-cli` repository while `bee` remains the Pi
- * package/integration layer.
+ * CLI tool registry and stable machine-facing tool names.
  */
 export const oneHiveTools: ToolDefinition<unknown, unknown>[] = [
   contextResolveTool,
@@ -67,11 +65,13 @@ export const oneHiveTools: ToolDefinition<unknown, unknown>[] = [
   governanceWithdrawTxTool,
   governanceExecuteTxTool,
   governanceCancelTxTool,
+  decisionListTool,
   decisionGetVoteTool,
   decisionNewVoteTxTool,
   decisionVoteTxTool,
   decisionExecuteTxTool,
   celesteGetAgreementStateTool,
+  agreementRetrieveTool,
   agreementCourtStatusTool,
   celesteSignAgreementTxTool,
   celesteChallengeActionTxTool,
@@ -99,6 +99,8 @@ export const oneHiveTools: ToolDefinition<unknown, unknown>[] = [
   courtRewardsTool,
   courtClaimRewardsTxTool,
   txSimulateTool,
+  walletConnectSessionsTool,
+  walletConnectPairTool,
   txSubmitTool
 ];
 

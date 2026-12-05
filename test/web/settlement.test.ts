@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ChainClient } from '../../src/onehive/clients/chain.js';
-import { readSettlement } from '../../src/web/settlement.js';
+import { readSettlement } from '@1hive/honey-sdk/web/settlement';
 
 const a = '0x1111111111111111111111111111111111111111' as const;
 const base = { state: 'Active Kleros case', courtKind: 'configured-kleros-adapter', core: a, app: a, arbitrator: a, agreement: a,
   challenge: '1', coreDispute: '0', dispute: '4', collateralRequirementId: '0', period: 'execution', challengeState: 'Disputed',
   closed: false, adapterFinalised: false, coreRuled: false, agreementRuling: null, adapterRuling: null };
 const callback = { ...base, state: 'Awaiting Agreement resolution', coreRuled: true, adapterFinalised: true, adapterRuling: '4' };
-const resolved = { ...callback, state: 'Resolved', challengeState: 'Accepted', agreementRuling: '4' };
+const resolved = { ...callback, state: 'Resolved', challengeState: 'Rejected', agreementRuling: '4' };
 function client(extra: Record<string, unknown> = {}) {
   const reads: Record<string, unknown> = { agreementDisputeByCore: 4n, currentRuling: [2n, false, false], ...extra };
   return { async readContract({functionName}: {functionName: string}) { if (!(functionName in reads)) throw Error(); return reads[functionName]; } } as ChainClient;
@@ -19,7 +19,7 @@ describe('Agreement settlement projection', () => {
     expect(await readSettlement(client(), resolved)).toMatchObject({stage: 'agreement-resolved', actionClosed: false, appliedAgreementRuling: '4'});
   });
   it('rejects mismatched adapter, terminal outcome, and core ruling', async () => {
-    for (const [c,l] of [[client({agreementDisputeByCore: 5n}), base], [client(), {...resolved, challengeState:'Rejected'}],
+    for (const [c,l] of [[client({agreementDisputeByCore: 5n}), base], [client(), {...resolved, challengeState:'Accepted'}],
       [client({currentRuling:[1n,false,false]}), callback]] as const)
       expect((await readSettlement(c,l)).stage).toBe('unavailable');
   });

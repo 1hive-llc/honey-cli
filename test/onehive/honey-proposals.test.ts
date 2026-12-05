@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChainClient, ContractReadRequest } from '../../src/onehive/clients/chain.js';
 import type { GardenProposalSummary } from '../../src/onehive/clients/garden.js';
-import type { HexData } from '../../src/onehive/schemas.js';
+import type { HexData } from '@1hive/honey-sdk/onehive/schemas';
 import { forecastHoneyProposal, listHoneyProposals } from '../../src/onehive/tools/honey-proposals.js';
 
 function mockClient(overrides: Partial<ChainClient> = {}): ChainClient {
@@ -12,6 +12,7 @@ function mockClient(overrides: Partial<ChainClient> = {}): ChainClient {
     async getBlockNumber() { return 1100n; },
     async getBytecode() { return '0x1234' as HexData; },
     async readContract<T = unknown>(request: ContractReadRequest): Promise<T> {
+      if (request.functionName === 'ABSTAIN_PROPOSAL_ID') return 1n as T;
       if (request.functionName === 'getProposal') {
         return [
           1000n,
@@ -119,7 +120,8 @@ describe('Honey proposal list cross-checking', () => {
       client: mockClient({
         async getBlockNumber() { return 1001n; },
         async readContract<T = unknown>(request: ContractReadRequest): Promise<T> {
-          if (request.functionName === 'getProposal') {
+          if (request.functionName === 'ABSTAIN_PROPOSAL_ID') return 1n as T;
+      if (request.functionName === 'getProposal') {
             return [
               1000n * scale,
               false,

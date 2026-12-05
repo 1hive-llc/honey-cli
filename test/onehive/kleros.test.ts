@@ -4,7 +4,7 @@ import { buildDispatch } from '../../src/honey-cli.js';
 import { getOneHiveTool } from '../../src/onehive/tool-registry.js';
 import { readKlerosStatus, readKlerosAdapterStatus, buildKlerosStakeTx } from '../../src/onehive/tools/kleros.js';
 import type { ChainClient } from '../../src/onehive/clients/chain.js';
-import type { HexAddress } from '../../src/onehive/schemas.js';
+import type { HexAddress } from '@1hive/honey-sdk/onehive/schemas';
 
 const core = '0x1111111111111111111111111111111111111111' as HexAddress;
 const token = '0x2222222222222222222222222222222222222222' as HexAddress;

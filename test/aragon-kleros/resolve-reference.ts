@@ -1,13 +1,13 @@
 import { encodeAbiParameters, encodeFunctionData, isAddress, keccak256, maxUint256, zeroAddress, type Address } from 'viem';
 import { ONEHIVE, addressFromEnvOrReference } from '../../src/onehive/addresses.js';
 import type { ChainClient } from '../../src/onehive/clients/chain.js';
-import { buildTxPreview } from '../../src/onehive/clients/tx.js';
-import { fail, ok, type OneHiveToolResult, type TxPreview } from '../../src/onehive/schemas.js';
+import { buildTxPreview } from '@1hive/honey-sdk/onehive/clients/tx';
+import { fail, ok, type OneHiveToolResult, type TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 import { readAgreementState } from '../../src/onehive/tools/celeste.js';
 import { simulateContractPreviewWithPolicy } from '../../src/onehive/tools/tx-preflight.js';
 
-import { agreementResolutionAbi as resolveAbi } from '../../src/onehive/abis/agreement.js';
-import { adapterAbi } from '../../src/kleros-court/abis.js';
+import { agreementResolutionAbi as resolveAbi } from '@1hive/honey-sdk/abis/agreement';
+import { adapterAbi } from '@1hive/honey-sdk/kleros-abis';
 
 export async function previewAgreementResolve(
   input: { chainId: number; actionId: string; from: string; expectedAdapter: string },

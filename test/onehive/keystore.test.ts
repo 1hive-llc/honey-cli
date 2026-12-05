@@ -1,18 +1,19 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { HONEYSWAP } from '../../src/onehive/addresses.js';
 import { createEncryptedKeystore, decryptKeystore, listKeystores, resolveKeystore } from '../../src/onehive/keystore.js';
 import { buildKeystorePolicyPreset, evaluateKeystorePolicy, loadKeystorePolicy } from '../../src/onehive/keystore-policy.js';
 import { buildTxPreview } from '../../src/onehive/clients/tx.js';
-import type { HexAddress, HexData } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData } from '@1hive/honey-sdk/onehive/schemas';
+
+import { temporaryFixtureDirectory } from '../temp-fixtures.js';
 
 const privateKey = `0x${'0123456789abcdef'.repeat(4)}` as HexData;
 const address = '0xFCAd0B19bB29D4674531d6f115237E16AfCE377c' as HexAddress;
 
 async function tempDir() {
-  return mkdtemp(join(tmpdir(), 'onehive-keystore-'));
+  return temporaryFixtureDirectory('onehive-keystore-');
 }
 
 describe('encrypted keystore', () => {
@@ -54,7 +55,7 @@ describe('encrypted keystore', () => {
 
   it('builds full-governance and full-access presets', () => {
     const governance = buildKeystorePolicyPreset({ address, label: 'bot', preset: 'full-governance' });
-    expect(governance.accounts[0]?.allowedMethods).toEqual(expect.arrayContaining(['addProposal', 'challengeAction', 'createAppeal']));
+    expect(governance.accounts[0]?.allowedMethods).toEqual(expect.arrayContaining(['addProposal', 'addSignalingProposal', 'challengeAction', 'createAppeal']));
     expect(governance.accounts[0]?.allowedMethods).not.toEqual(expect.arrayContaining(['transfer', 'swapExactTokensForTokens']));
     expect(governance.accounts[0]?.maxRisk).toBe('critical');
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Honey · Governance pilot</title>
+  <title>Honey · Governance preview</title>
   <link rel="stylesheet" href="/bootstrap.min.css"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -10,7 +10,7 @@
 <div class="app-frame">
   <header class="app-nav">
     <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">1h</span><span>Honey</span><span class="brand-byline">by 1Hive</span></a>
-    <nav aria-label="Governance views"><button data-tab="proposals" aria-current="page" aria-label="Conviction proposals" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-file-text" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /> </svg><span>Proposals</span></button><button data-tab="votes" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-circle-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="m9 12 2 2 4-4" /> </svg><span>Decision votes</span></button><button data-tab="cases" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-scale" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /> <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /> <path d="M7 21h10" /> <path d="M12 3v18" /> <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" /> </svg><span>Kleros cases</span></button><button data-tab="jury-inbox" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-users" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <path d="M16 3.128a4 4 0 0 1 0 7.744" /> <path d="M22 21v-2a4 4 0 0 0-3-3.87" /> <circle cx="9" cy="7" r="4" /> </svg><span>My Jury inbox</span></button><button id="stake" type="button" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-layers" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /> </svg><span>My stake</span></button></nav>
+    <nav aria-label="Governance views"><button data-tab="proposals" aria-current="page" aria-label="Conviction proposals" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-file-text" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /> </svg><span>Proposals</span></button><button data-tab="votes" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-circle-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="m9 12 2 2 4-4" /> </svg><span>Decision votes</span></button><button data-tab="cases" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-scale" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /> <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /> <path d="M7 21h10" /> <path d="M12 3v18" /> <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" /> </svg><span>Disputes</span></button><button data-tab="jury-inbox" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-users" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <path d="M16 3.128a4 4 0 0 1 0 7.744" /> <path d="M22 21v-2a4 4 0 0 0-3-3.87" /> <circle cx="9" cy="7" r="4" /> </svg><span>My Keepers inbox</span></button><button id="stake" type="button" class="btn"><svg aria-hidden="true" focusable="false" class="lucide lucide-layers" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /> </svg><span>My stake</span></button></nav>
     <div class="environment"><span id="environment-mode" class="mode">No live transactions</span></div>
   </header>
   <main id="main-content">
@@ -19,7 +19,7 @@
     <section class="panel" aria-labelledby="section-title">
     <form id="inbox-form" class="filters" hidden>
       <label>Inbox public wallet address<input id="inbox-account" required pattern="0x[0-9A-Fa-f]{40}" maxlength="42" placeholder="0x…" autocomplete="off" spellcheck="false" class="form-control"></label>
-      <button class="btn primary">Find my cases</button><button id="inbox-demo" type="button" hidden class="btn">Try the demo juror</button>
+      <button class="btn primary">Find my cases</button><button id="inbox-demo" type="button" hidden class="btn">Try the demo Keeper</button>
     </form>
     <div class="filters" id="record-filters"><label class="filter">Search this page<input id="filter" type="search" placeholder="Search by title or state" autocomplete="off" class="form-control"></label>
       <label id="index-filter" hidden>Indexed state<select class="form-select" id="indexed-state"><option value="">All states</option>
@@ -55,7 +55,7 @@
 </template>
 <template id="evidence-party">
   <h3>Party evidence</h3>
-  <p>Check whether a public address is the submitter or challenger in this dispute. A juror assignment does not confer party status.</p>
+  <p>Check whether a public address is the submitter or challenger in this dispute. A Keeper assignment does not confer party status.</p>
   <form autocomplete="off">
     <label>Party public address<input name="account" required pattern="0x[0-9A-Fa-f]{40}" maxlength="42" placeholder="0x…" spellcheck="false" class="form-control"></label>
     <button class="btn">Check evidence eligibility</button>
@@ -91,7 +91,7 @@
 </template>
 <template id="decision-form">
   <h3>Decision ballot</h3>
-  <p>This is a governance vote, not a jury ruling. The configured local RPC receives the public voter address and choice. No vote is cast.</p>
+  <p>This is a governance vote, not a Keeper ruling. The configured local RPC receives the public voter address and choice. No vote is cast.</p>
   <form autocomplete="off">
     <label>Decision voter address<input name="account" required pattern="0x[0-9A-Fa-f]{40}" maxlength="42" placeholder="0x…" spellcheck="false" class="form-control"></label>
     <label>Decision ballot choice<select class="form-select" name="choice" required><option value="">Choose a side</option><option value="yea">Yea</option><option value="nay">Nay</option></select></label>
@@ -101,10 +101,10 @@
 </template>
 <template id="allowance-form">
   <h3>Stake token allowance</h3>
-  <p>An allowance lets Kleros Core spend HNY. Preview a separate token approval or clear it to zero. Neither changes your stake.</p>
+  <p>An allowance lets Disputes Core spend HNY. Preview a separate token approval or clear it to zero. Neither changes your stake.</p>
   <form autocomplete="off">
     <label>Allowance operation<select class="form-select" name="mode"><option value="increase">Approve for a stake increase</option><option value="clear">Clear allowance</option></select></label>
-    <label>Desired total court stake (HNY)<input name="target" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,18})?" maxlength="79" class="form-control"></label>
+    <label>Desired total Disputes stake (HNY)<input name="target" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,18})?" maxlength="79" class="form-control"></label>
     <button class="btn">Simulate allowance</button>
   </form>
   <div role="status"></div>

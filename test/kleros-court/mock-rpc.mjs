@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const recording = JSON.parse(readFileSync(process.env.COURT_TEST_RECORDING, 'utf8'));
 const blockTag = '0x' + BigInt(recording.blockNumber).toString(16);
 globalThis.fetch = async (url, init) => {
-  assert.equal(String(url), 'http://fixture.invalid/');
+  assert.equal(String(url), 'http://127.0.0.1:1/');
   const { id, method, params } = JSON.parse(init.body);
   let result;
   if (method === 'eth_chainId') result = '0x' + recording.chainId.toString(16);

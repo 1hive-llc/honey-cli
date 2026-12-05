@@ -1,6 +1,6 @@
 # Honey CLI contract
 
-This document records the Milestone 10 stability target for `honey-cli`. It is intentionally small and testable so Bee, scripts, and future agent stacks can rely on the CLI without importing Pi-specific code.
+The CLI supports human output and a stable JSON envelope for scripts and automation.
 
 ## Invocation model
 
@@ -75,6 +75,6 @@ Callers must treat embedded simulation/policy checks as display metadata. `honey
 - `honey signer ...` — local signer-daemon lifecycle.
 - `honey submit ...` — exact-confirmation-gated handoff/submission.
 
-## Current Milestone 10 proof point
+## Proposal forecast
 
 `honey proposals forecast <id> --json` returns a core `OneHiveToolResult<HoneyProposalForecastOutput>` with projected current conviction, threshold progress, eventual conviction, and estimated pass time if current support remains unchanged.

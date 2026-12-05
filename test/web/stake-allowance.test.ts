@@ -1,9 +1,9 @@
 import { decodeFunctionData, encodeFunctionResult, type Hex } from 'viem';
 import { expect, it, vi } from 'vitest';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
 import { TOKENS } from '../../src/onehive/addresses.js';
-import { queryStakeAllowance } from '../../src/web/stake-allowance.js';
-import type { StakeDeps } from '../../src/web/stake.js';
+import { queryStakeAllowance } from '../../src/web/preview.js';
+import type { StakeDeps } from '@1hive/honey-sdk/web/stake';
 import { actor, core, fixture, profile } from '../../examples/governance/fixture.js';
 
 const p: typeof profile = { ...profile, stake: { core, courtId: '1' } };

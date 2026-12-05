@@ -87,14 +87,14 @@ describe('Agreement court status', () => {
     const rpc = fixture();
     const { code, json } = await cli(['--proposal', localId.toString(), '--adapter', adapter], rpc.client);
     expect(code).toBe(0);
-    const warning = 'Setting 1 uses legacy Celeste. Court details are available only for Honey/Kleros.';
+    const warning = 'Setting 1 uses legacy Celeste. Dispute details are available only for Honey/Kleros.';
     expect(json).toEqual({ ok: true, warnings: [warning], warningDetails: [{ category: 'operator-guidance', severity: 'warning', message: warning }], data: {
       chainId: 100, blockNumber: '456', agreement, currentSetting: { settingId: '2', arbitrator: adapter,
         kind: 'configured-kleros-adapter', aragonAppFeesCashier: zeroAddress, title: 'Current covenant', content: '0xcd' },
       action: { kind: 'conviction', app: ONEHIVE.CONVICTION_VOTING, appId: localId.toString(), actionId: '9', closed: false,
         collateralRequirementId: '7', setting: { settingId: '1', arbitrator: CELESTE.COURT,
           kind: 'legacy-celeste', aragonAppFeesCashier: other, title: 'Original covenant', content: '0xab' },
-        challengeState: 'Disputed', latestChallenge: { challengeId: '12', active: true, state: 'Disputed', stateCode: 2,
+        challengeState: 'Disputed', latestChallenge: { challengeId: '12', challenger: '0x3333333333333333333333333333333333333333', active: true, state: 'Disputed', stateCode: 2,
           disputeId: '0', agreementRuling: null, court: null } } } });
     expect(rpc.calls).toEqual(['getCurrentSettingId()', 'getSetting(uint256)', 'getProposal(uint256)', 'getAction(uint256)', 'getSetting(uint256)', 'getChallenge(uint256)']);
     expect(new Set(rpc.methods)).toEqual(new Set(['eth_blockNumber', 'eth_chainId', 'eth_call']));
@@ -126,7 +126,7 @@ describe('Agreement court status', () => {
     if (state === 7) expect(result.warnings.join(' ')).toContain('ambiguous');
   });
 
-  it.each([[3, 'Accepted', 4n], [4, 'Rejected', 3n], [5, 'Voided', 2n]] as const)(
+  it.each([[3, 'Rejected', 4n], [4, 'Accepted', 3n], [5, 'Voided', 2n]] as const)(
     'reads terminal Agreement state %i and its separate stored ruling', async (state, label, ruling) => {
       const result = await readAgreementCourtStatus(select, fixture({ state, ruling, saved: adapter,
         dispute: disputeId, finalised: true, adapterRuling: ruling }).client);
@@ -137,7 +137,7 @@ describe('Agreement court status', () => {
   it.each([false, true])('separates Kleros adapter finality (%s), Core court and Agreement resolution', async finalised => {
     const rpc = fixture({ current: other, saved: adapter, dispute: disputeId, finalised });
     const result = await readAgreementCourtStatus(select, rpc.client);
-    expect(result.data?.action?.latestChallenge).toEqual({ challengeId: '12', active: true, stateCode: 2, state: 'Disputed',
+    expect(result.data?.action?.latestChallenge).toEqual({ challengeId: '12', challenger: '0x3333333333333333333333333333333333333333', active: true, stateCode: 2, state: 'Disputed',
       disputeId: disputeId.toString(), agreementRuling: null, court: { core,
         coreDisputeId: '0', currentCourtId: '7', coreRuled: finalised, periodCode: finalised ? 4 : 3, period: finalised ? 'execution' : 'appeal', finalised, adapterAgreementRuling: finalised ? '3' : null } });
   });

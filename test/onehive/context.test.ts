@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveOneHiveContext } from '../../src/onehive/tools/context.js';
 import type { ChainClient, ContractReadRequest, ContractSimulationRequest } from '../../src/onehive/clients/chain.js';
-import type { HexAddress, HexData, TxPreview } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 function fakeClient(chainId: 100 | 10200 | 31337 = 100, options: { activeChainId?: number; bytecode?: HexData | undefined } = {}): ChainClient {
   return {
@@ -50,7 +50,7 @@ describe('onehive context resolver', () => {
       expect(result.verification.length).toBeGreaterThan(2);
       expect(result.verification.every((entry) => entry.hasCode === true && entry.bytecodeHash?.startsWith('0x'))).toBe(true);
       expect(result.warnings).toEqual(expect.arrayContaining([
-        'Decision/Disputable Voting writes are enabled only as unsigned simulated previews with confirmation-gated unsigned Safe handoff.'
+        'Decision/Disputable Voting writes are enabled only as unsigned simulated previews with confirmation-gated Safe/WalletConnect handoff.'
       ]));
     } finally {
       if (previousKernel === undefined) delete process.env.ONEHIVE_DAO_KERNEL;

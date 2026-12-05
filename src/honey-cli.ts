@@ -1,11 +1,14 @@
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stdin as processStdin, stdout as processStdout, stderr as processStderr } from 'node:process';
 import {
   ONEHIVE,
   buildKeystorePolicyPreset,
+  withConfirmationPhrase,
+  submitTxPreview,
   createEncryptedKeystore,
   defaultKeystorePolicyPath,
   fail,
@@ -15,10 +18,12 @@ import {
   ok,
   oneHiveTools,
   readPassphraseFromFile,
+  walletConnectPair,
   type KeystorePolicyPreset,
   type OneHiveToolResult
 } from './onehive/index.js';
 
+import { memberCopy } from './member-copy.js';
 import { courtHelp, isCourtRoute } from './kleros-court/routes.js';
 
 export type CliIO = {
@@ -131,7 +136,7 @@ function extractTxPreview(value: unknown): Record<string, unknown> {
 }
 
 function signerModeFromFlags(flags: ParsedFlags['flags']): string | undefined {
-  if (Object.keys(flags).some(key => /^(walletconnect|resendAmbiguous)/i.test(key))) throw new Error('Mobile wallet pairing is not supported in this release.');
+  if (flagBool(flags, 'walletconnect') || flagBool(flags, 'walletConnect')) return 'walletconnect';
   if (flagBool(flags, 'safe')) return 'safe';
   if (flagBool(flags, 'ledger')) return 'ledger';
   if (flagBool(flags, 'devPrivateKey')) return 'dev-private-key';
@@ -176,7 +181,7 @@ async function runSignerManager(action: string | undefined, flags: ParsedFlags['
     const socket = flagString(flags, 'socket') ?? process.env.HONEY_SIGNER_SOCKET ?? '.pi/honey-signer.sock';
     mkdirSync(dirname(pidFile), { recursive: true });
     mkdirSync(dirname(socket), { recursive: true });
-    const args = [resolve('bin/honey-signer.mjs'), 'start', '--keystore', keystore, '--socket', socket];
+    const args = [fileURLToPath(new URL('../bin/honey-signer.mjs', import.meta.url)), 'start', '--keystore', keystore, '--socket', socket];
     const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env: { ...process.env, HONEY_SIGNER_SOCKET: socket } });
     child.unref();
     writeFileSync(pidFile, `${child.pid}\n`, { encoding: 'utf8', mode: 0o600 });
@@ -199,17 +204,27 @@ const areaDispatchers: Record<string, AreaDispatcher> = {
         confirmationPhrase: flagString(flags, 'confirmationPhrase') ?? flagString(flags, 'confirm') ?? flagString(flags, 'phrase'),
         signerMode: signerModeFromFlags(flags) ?? 'safe',
         safeAddress: flagString(flags, 'safeAddress'),
+        walletConnectSessionTopic: flagString(flags, 'walletConnectSessionTopic') ?? flagString(flags, 'walletconnectSessionTopic'),
+        walletConnectResendAmbiguous: flagBool(flags, 'walletConnectResendAmbiguous') || flagBool(flags, 'walletconnectResendAmbiguous') || flagBool(flags, 'resendAmbiguous'),
         keystoreAccount: flagString(flags, 'keystoreAccount') ?? flagString(flags, 'keystore') ?? flagString(flags, 'keystoreLabel'),
         externalSignerUrl: flagString(flags, 'externalSignerUrl') ?? flagString(flags, 'signerUrl'),
         externalSignerSocket: flagString(flags, 'externalSignerSocket') ?? flagString(flags, 'signerSocket')
       }
     };
   },
+  walletconnect: ({ action, flags }) => {
+    if (action === 'sessions' || action === 'list' || action === 'status') return { toolName: 'onehive_walletconnect_sessions', input: {} };
+    if (action === 'pair') return { toolName: 'onehive_walletconnect_pair', input: { waitForApproval: flagBool(flags, 'wait') || flagBool(flags, 'waitForApproval') } };
+    return undefined;
+  }
 };
+areaDispatchers.walletConnect = areaDispatchers.walletconnect!;
+areaDispatchers.wc = areaDispatchers.walletconnect!;
 
 export function buildDispatch(args: string[], io: CliIO = {}): Dispatch {
   const { positional, flags } = parseArgs(args);
-  const [area, action, subject] = positional;
+  const [group, action, subject] = positional;
+  const area = group === 'keepers' ? 'court' : group === 'dispute-system' ? 'kleros' : group;
 
   if (!area || area === 'help' || flagBool(flags, 'help')) throw new Error(helpText());
 
@@ -227,7 +242,7 @@ export function buildDispatch(args: string[], io: CliIO = {}): Dispatch {
       const side = flagBool(flags, 'buy') ? 'buy' : flagBool(flags, 'sell') ? 'sell' : flagString(flags, 'side');
       const inputAmount = flagString(flags, 'input');
       const outputAmount = flagString(flags, 'output');
-      return { toolName: 'onehive_honey_quote', input: withCommon({ side, exact: inputAmount ? 'input' : 'output', amount: inputAmount ?? outputAmount, slippageBps: flagNumber(flags, 'slippageBps') }, flags) };
+      return { toolName: 'onehive_honey_quote', input: withCommon({ side, exact: flagString(flags, 'exact') ?? (inputAmount ? 'input' : 'output'), amount: inputAmount ?? outputAmount ?? flagString(flags, 'amount'), slippageBps: flagNumber(flags, 'slippageBps') }, flags) };
     }
     if (action === 'approve') {
       return { toolName: 'onehive_honey_approveTx', input: withCommon({ token: flagString(flags, 'token'), amount: flagString(flags, 'amount'), spender: flagString(flags, 'spender'), unlimited: flagBool(flags, 'unlimited'), unlimitedApprovalConfirmation: flagString(flags, 'unlimitedApprovalConfirmation') }, flags) };
@@ -236,14 +251,14 @@ export function buildDispatch(args: string[], io: CliIO = {}): Dispatch {
       const side = action === 'buy' || action === 'sell' ? action : flagString(flags, 'side');
       const inputAmount = flagString(flags, 'input');
       const outputAmount = flagString(flags, 'output');
-      return { toolName: 'onehive_honey_swapTx', input: withCommon({ side, exact: inputAmount ? 'input' : 'output', amount: inputAmount ?? outputAmount, slippageBps: flagNumber(flags, 'slippageBps'), recipient: flagString(flags, 'recipient'), quoteId: flagString(flags, 'quoteId'), deadlineMinutes: flagNumber(flags, 'deadlineMinutes') }, flags) };
+      return { toolName: 'onehive_honey_swapTx', input: withCommon({ side, exact: flagString(flags, 'exact') ?? (inputAmount ? 'input' : 'output'), amount: inputAmount ?? outputAmount ?? flagString(flags, 'amount'), slippageBps: flagNumber(flags, 'slippageBps'), recipient: flagString(flags, 'recipient'), quoteId: flagString(flags, 'quoteId'), deadlineMinutes: flagNumber(flags, 'deadlineMinutes') }, flags) };
     }
   }
 
   if (area === 'kleros' && action === 'stake') {
     return { toolName: 'onehive_kleros_stakeTx', input: { chainId: flagNumber(flags, 'chain') ?? flagNumber(flags, 'chainId'),
       core: flagString(flags, 'core'), expectedToken: flagString(flags, 'expectedToken'), from: flagString(flags, 'from'),
-      courtId: flagString(flags, 'court'), amount: flagString(flags, 'amount') } };
+      courtId: flagString(flags, 'disputeSystem') ?? flagString(flags, 'court'), amount: flagString(flags, 'amount') } };
   }
 
   if (area === 'kleros' && action === 'adapter-status') {
@@ -283,11 +298,17 @@ export function buildDispatch(args: string[], io: CliIO = {}): Dispatch {
   }
 
   if (area === 'decisions') {
-    if (action === 'show') return { toolName: 'onehive_decision_getVote', input: withCommon({ voteId: subject, voter: flagString(flags, 'voter') }, flags) };
+    if (action === 'list') return { toolName: 'onehive_decision_list', input: { chainId: flagNumber(flags, 'chain') ?? flagNumber(flags, 'chainId'), limit: flagNumber(flags, 'limit'), skip: flagNumber(flags, 'skip') } };
+    if (action === 'show' || action === 'get') return { toolName: 'onehive_decision_getVote', input: withCommon({ voteId: subject, voter: flagString(flags, 'voter') }, flags) };
     if (action === 'create') return { toolName: 'onehive_decision_newVoteTx', input: withCommon({ context: flagString(flags, 'context'), executionScript: flagString(flags, 'executionScript') }, flags) };
-    if (action === 'vote') return { toolName: 'onehive_decision_voteTx', input: withCommon({ voteId: subject, supports: flagBool(flags, 'yes') ? true : flagBool(flags, 'no') ? false : undefined }, flags) };
+    if (action === 'vote') {
+      if (flagBool(flags, 'yes') === flagBool(flags, 'no')) throw new CliUsageError('Choose exactly one of --yes or --no. Example: honey decisions vote 1 --yes --from ADDRESS.');
+      return { toolName: 'onehive_decision_voteTx', input: withCommon({ voteId: subject, supports: flagBool(flags, 'yes'), principal: flagString(flags, 'principal') }, flags) };
+    }
     if (action === 'execute') return { toolName: 'onehive_decision_executeTx', input: withCommon({ voteId: subject, executionScript: flagString(flags, 'executionScript') }, flags) };
   }
+
+  if (area === 'activity' && action === 'retrieve') return {toolName:'onehive_agreement_retrieveTx',input:withCommon({amountHny:flagString(flags,'amount')},flags)};
 
   if (area === 'disputes') {
     if (action === 'status') {
@@ -306,7 +327,7 @@ export function buildDispatch(args: string[], io: CliIO = {}): Dispatch {
     if (action === 'challenge') return { toolName: 'onehive_celeste_challengeActionTx', input: withCommon({ actionId: flagString(flags, 'action') ?? subject, settlementOfferHny: flagString(flags, 'settlementOffer') ?? '0', finishedEvidence: flagBool(flags, 'finishedEvidence'), context: flagString(flags, 'evidence') ?? flagString(flags, 'context') }, flags) };
     if (action === 'settle') return { toolName: 'onehive_celeste_settleActionTx', input: withCommon({ actionId: flagString(flags, 'action') ?? subject }, flags) };
     if (action === 'dispute') return { toolName: 'onehive_celeste_disputeActionTx', input: withCommon({ actionId: flagString(flags, 'action') ?? subject, submitterFinishedEvidence: flagBool(flags, 'submitterFinishedEvidence') }, flags) };
-    if (action === 'evidence') return { toolName: 'onehive_celeste_submitEvidenceTx', input: withCommon({ disputeId: flagString(flags, 'dispute') ?? subject, evidence: flagString(flags, 'evidence'), finished: flagBool(flags, 'finished') }, flags) };
+    if (action === 'evidence') return { toolName: 'onehive_celeste_submitEvidenceTx', input: withCommon({ actionId: flagString(flags, 'action'), disputeId: flagString(flags, 'dispute') ?? subject, evidence: flagString(flags, 'evidence'), finished: flagBool(flags, 'finished') }, flags) };
     if (action === 'close') return { toolName: 'onehive_celeste_closeActionTx', input: withCommon({ actionId: flagString(flags, 'action') ?? subject }, flags) };
   }
 
@@ -394,7 +415,7 @@ function humanSummary(toolName: string, result: OneHiveToolResult<unknown>): str
   } else if (result.ok && result.data !== undefined) {
     lines.push(String(result.data));
   }
-  return `${lines.join('\n')}\n`;
+  return memberCopy(`${lines.join('\n')}\n`);
 }
 
 export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<number> {
@@ -406,6 +427,7 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
   const stderr = io.stderr ?? processStderr;
   const { positional, flags } = parseArgs(args);
   try {
+    if (['gnosis-demo', 'test-dao'].includes(flagString(flags, 'network') ?? '')) throw new CliUsageError('Use --chain ID for deployment selection.');
     if (positional[0] === 'keystore') {
       const result = await runKeystoreCli(positional[1], positional[2], flags, io);
       const json = flagBool(flags, 'json') || flagBool(flags, 'preview');
@@ -421,7 +443,47 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
     const dispatch = buildDispatch(args, io);
     const tool = getOneHiveTool(dispatch.toolName);
     if (!tool) throw new Error(`Unknown tool ${dispatch.toolName}. Available tools: ${oneHiveTools.map((entry) => entry.name).join(', ')}`);
-      const result = await tool.handler(dispatch.input) as OneHiveToolResult<unknown>;
+    const manifestPath = flagString(flags, 'manifest') ?? process.env.HONEY_SIGNER_MANIFEST;
+    let result: OneHiveToolResult<unknown>;
+    if (dispatch.toolName === 'onehive_honey_proposals_list' && positional[0] === 'proposals' && flags.page !== undefined) {
+      const page = flagNumber(flags, 'page');
+      if (!manifestPath || page === undefined || !Number.isSafeInteger(page) || page < 1 || page > 10_000 ||
+          ['dao', 'status', 'statuses', 'type', 'types', 'limit', 'first', 'skip', 'orderBy', 'orderDirection'].some(name => flags[name] !== undefined)) {
+        throw new CliUsageError('Use proposals list --page 1..10000 --chain ID --manifest PATH without legacy Gardens filters.');
+      }
+      const { readConfiguredProposalPage } = await import('./onehive/proposal-index.js');
+      result = await readConfiguredProposalPage(manifestPath, Number(dispatch.input.chainId), page);
+    } else if (dispatch.toolName === 'onehive_walletconnect_pair' && dispatch.input.waitForApproval) {
+      result = await walletConnectPair(dispatch.input, {
+        onQr: ({ qrTerminal, qrPath }) => { stdout.write(`${qrTerminal}\nQR image: ${qrPath}\nWaiting for wallet approval...\n`); }
+      });
+    } else if (dispatch.toolName === 'onehive_tx_submit' && manifestPath && flags.manifest !== undefined) {
+      result = await submitTxPreview(dispatch.input as Parameters<typeof submitTxPreview>[0], { manifestPath });
+    } else {
+      result = await tool.handler(dispatch.input);
+    }
+    if (result.ok && result.data && typeof result.data === 'object' && 'decoded' in result.data && 'simulation' in result.data && 'policy' in result.data) {
+      const tx = withConfirmationPhrase(result.data as import('@1hive/honey-sdk/onehive/schemas').TxPreview);
+      result.data = tx;
+      tx.deployment ??= tx.chainId === 100 ? 'production' : tx.chainId === 10200 ? 'test-dao' : 'local-fork';
+      if (dispatch.toolName === 'onehive_honey_approveTx' && flagString(flags, 'fundingIntent')) {
+        tx.fundingIntent = JSON.parse(flagString(flags, 'fundingIntent')!);
+      }
+      if (!manifestPath) {
+        tx.policy.checks = [...tx.policy.checks, { name: 'shared-transaction-check', status: 'fail', detail: 'A validated local-fork manifest is required for signing.' }];
+      } else {
+        try {
+          const { checkCliPreview } = await import('./onehive/shared-policy.js');
+          const checked = await checkCliPreview(tx, manifestPath);
+          tx.deployment = checked.deployment;
+          tx.simulation = { status: 'success', gasEstimate: checked.simulation.gas, blockNumber: checked.simulation.blockNumber, blockHash: checked.simulation.blockHash };
+          tx.policy.checks = [{ name: 'shared-transaction-check', status: 'pass', detail: `Checked ${checked.method} on ${checked.deployment} at block ${checked.simulation.blockNumber}.` }];
+          tx.decoded.humanSummary += `${checked.presentation ? ` ${checked.presentation}.` : ''} Account ${checked.from}; deployment ${checked.deployment}; ${checked.contract} ${checked.to}; simulation succeeded at block ${checked.simulation.blockNumber} (${checked.simulation.blockHash}).`;
+        } catch (error) {
+          tx.policy.checks = [...tx.policy.checks, { name: 'shared-transaction-check', status: 'fail', detail: error instanceof Error ? error.message : 'Shared transaction check failed.' }];
+        }
+      }
+    }
     const json = flagBool(flags, 'json') || flagBool(flags, 'preview');
     stdout.write(json ? `${stableStringify(result)}\n` : humanSummary(dispatch.toolName, result));
     return result.ok ? 0 : 1;
@@ -431,7 +493,7 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
       return 1;
     }
     const message = error instanceof Error ? error.message : 'Unknown CLI error.';
-    stderr.write(`${message}\n`);
+    stderr.write(memberCopy(`${message}\n`));
     return message.startsWith('Usage:') ? 0 : 1;
   }
 }
@@ -441,31 +503,34 @@ export function helpText(): string {
 
 Areas:
   tool <onehive_tool_name> [json]           Dispatch a raw active onehive_* tool.
-  submit [preview.json] --confirm PHRASE    Confirmation-gated Safe/keystore/signer handoff.
+  submit [preview.json] --confirm PHRASE    Confirmation-gated WalletConnect/keystore/signer handoff.
+  walletconnect pair|sessions              Persistent WalletConnect pairing/session store.
   keystore list|generate|import|show-policy|default-policy Encrypted local keystore metadata and setup.
   signer start|stop|status                 Manage local honey-signer listener.
   token quote|approve|buy|sell|swap         Honey token quotes and previews.
   proposals list|show|forecast|create|stake|withdraw|execute
-  decisions show|create|vote|execute
+    Use list --page N --chain ID --manifest PATH with a configured deployment index.
+  activity retrieve
+  decisions list|get|show|create|vote|execute
   disputes sign|show|challenge|settle|dispute|evidence|close
   disputes status [--proposal ID | --vote ID] [--chain ID] [--agreement ADDRESS] [--adapter ADDRESS]
     Read the current Agreement setting. Supply a Conviction proposal or Decision vote for its saved setting and latest challenge.
-    --adapter identifies the Honey/Kleros Agreement adapter for court details. Gnosis Celeste is labeled legacy.
+    --adapter identifies the Honey Agreement adapter for dispute details.
     Adapter rulings are 2 (void), 3 (challenger) or 4 (submitter). Agreement resolution can follow later.
-  kleros stake --chain ID --core ADDRESS --expected-token ADDRESS --from ADDRESS --court ID --amount HNY (unsigned preview; submission blocked)
-  kleros status --chain ID --core ADDRESS --expected-token ADDRESS (read-only)
-  kleros adapter-status --chain ID --core ADDRESS --expected-token ADDRESS --adapter ADDRESS --agreement ADDRESS [--dispute ID]
+  dispute-system stake --chain ID --core ADDRESS --expected-token ADDRESS --from ADDRESS --dispute-system ID --amount HNY (unsigned preview; submission blocked)
+  dispute-system status --chain ID --core ADDRESS --expected-token ADDRESS (read-only)
+  dispute-system adapter-status --chain ID --core ADDRESS --expected-token ADDRESS --adapter ADDRESS --agreement ADDRESS [--dispute ID]
 ${courtHelp}
-  court status|heartbeat|subgraph status|stake|activate|deactivate|unstake|commit|reveal|appeal|rewards|claim-rewards
+  keepers status|heartbeat|subgraph status|stake|activate|deactivate|unstake|commit|reveal|appeal|rewards|claim-rewards
 
 Examples:
   honey token quote --side buy --exact input --amount 1 --json
   honey proposals list --limit 5 --json
   honey proposals forecast 213 --json
-  honey court status --json
-  honey court heartbeat --max-transitions 20 --from 0x... --json
-  honey court commit <disputeId> --round 0 --outcome 1 --salt 0x<32-byte-hex> --from 0x...
-  honey submit preview.json --confirm "<exact confirmation phrase>" # unsigned Safe handoff
+  honey keepers status --json
+  honey keepers heartbeat --max-transitions 20 --from 0x... --json
+  honey keepers commit <disputeId> --round 0 --outcome 1 --salt 0x<32-byte-hex> --from 0x...
+  honey submit preview.json --confirm "<exact confirmation phrase>" --walletconnect
   honey keystore list --json
   honey keystore default-policy --preset safe-automation --account 0x... --label bot --write --json
   honey keystore default-policy --preset full-governance --account 0x... --json
@@ -476,7 +541,7 @@ Examples:
 
 Safety notes:
   - Transaction commands build unsigned previews; signing/submission goes through confirmation-gated submit.
-  - Celeste challenge/dispute/appeal/keeper actions can risk collateral or keeper penalties.
+  - Disputes, appeals and Keeper actions can risk collateral or keeper penalties.
   - Keeper commit/reveal secrets must use explicit --salt; --password is rejected because CLI args leak.
   - Keystore passphrases/private keys are never accepted as CLI args; use interactive unlock for signing and stdin for imports.
   - Unlimited approvals require the exact generated confirmation phrase.

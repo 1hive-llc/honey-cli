@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeFunctionResult, zeroAddress, type Abi, type Address } from 'viem';
-import { agreementAbi } from '../../src/onehive/abis/agreement.js';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
+import { agreementAbi } from '@1hive/honey-sdk/abis/agreement';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
 import { ONEHIVE, TOKENS } from '../../src/onehive/addresses.js';
 import { adapterAbi } from '../../src/onehive/tools/kleros.js';
-import { queryEscalation, type EscalationQuote } from '../../src/web/escalation.js';
-import type { StakeDeps } from '../../src/web/stake.js';
+import { type EscalationQuote } from '@1hive/honey-sdk/web/escalation';
+import { queryEscalation } from '../../src/web/preview.js';
+import type { StakeDeps } from '@1hive/honey-sdk/web/stake';
 import { actor, adapter, fixture, otherJuror, profile } from '../../examples/governance/fixture.js';
 
 const req = {kind:'proposals',id:'21',account:otherJuror} as const;

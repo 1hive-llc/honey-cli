@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CELESTE } from '../../src/onehive/addresses.js';
 import type { ChainClient, ContractReadRequest, ContractSimulationRequest } from '../../src/onehive/clients/chain.js';
 import { buildCourtAppealPreview, buildCourtClaimRewardsPreview, buildCourtCommitPreview, buildCourtHeartbeatPreview, buildCourtRevealPreview, buildCourtStakePreview, readCourtRewards, readCourtStatus, readCourtSubgraphStatus } from '../../src/onehive/tools/court.js';
-import type { HexAddress, HexData, TxPreview } from '../../src/onehive/schemas.js';
+import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 function mockClient(overrides: Partial<ChainClient> = {}): ChainClient {
   return {

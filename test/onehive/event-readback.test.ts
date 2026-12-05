@@ -1,10 +1,10 @@
 import { encodeEventTopics, encodeAbiParameters } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { convictionVotingAbi } from '../../src/onehive/abis/convictionVoting.js';
-import { agreementAbi } from '../../src/onehive/abis/agreement.js';
+import { convictionVotingAbi } from '@1hive/honey-sdk/abis/convictionVoting';
+import { agreementAbi } from '@1hive/honey-sdk/abis/agreement';
 import { ONEHIVE } from '../../src/onehive/addresses.js';
-import { decodeAgreementEvents, findProposalAddedLog, findStakeEventLog, type ReceiptLog } from '../../src/onehive/clients/event-readback.js';
-import type { HexAddress, HexData } from '../../src/onehive/schemas.js';
+import { decodeAgreementEvents, findProposalAddedLog, findStakeEventLog, type ReceiptLog } from '@1hive/honey-sdk/onehive/clients/event-readback';
+import type { HexAddress, HexData } from '@1hive/honey-sdk/onehive/schemas';
 
 const entity = '0x1111111111111111111111111111111111111111' as HexAddress;
 const beneficiary = '0x2222222222222222222222222222222222222222' as HexAddress;

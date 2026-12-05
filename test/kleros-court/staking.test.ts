@@ -1,7 +1,7 @@
 import { decodeFunctionData, parseAbi, zeroAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
-import { coreAbi, eligibilityAbi, sortitionAbi, strategyAbi } from '../../src/kleros-court/abis.js';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
+import { coreAbi, eligibilityAbi, sortitionAbi, strategyAbi } from '@1hive/honey-sdk/kleros-abis';
 import { base, core, honey, identity, juror, module, operator, other, stakingFixture, strategy } from './fixture.js';
 
 const stake = { ...base, courtId: '1', targetRaw: '100' };

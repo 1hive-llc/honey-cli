@@ -2,15 +2,13 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { parseEnv } from 'node:util';
 import { getAddress, isAddress, zeroAddress } from 'viem';
-import { ONEHIVE, CELESTE } from '../onehive/addresses.js';
-import type { ChainId, HexAddress } from '../onehive/schemas.js';
+import { ONEHIVE, CELESTE, TOKENS } from '../onehive/addresses.js';
+import type { ChainId, HexAddress } from '@1hive/honey-sdk/onehive/schemas';
 
 export const pageSize = 8;
 export const indexedStates = ['active', 'cancelled', 'executed', 'challenged', 'disputed', 'rejected', 'settled'] as const;
 export type IndexedState = typeof indexedStates[number];
-export class QueryFailure extends Error {
-  constructor(readonly code: 'wrong-chain' | 'unavailable' | 'simulation' | 'jury-not-ready' | 'stake-not-configured' | 'stake-not-ready' | 'stake-stale' | 'decision-not-ready' | 'challenge-not-ready' | 'challenge-stale' | 'evidence-not-ready' | 'evidence-stale' | 'escalation-not-ready' | 'escalation-stale' | 'appeal-not-ready') { super(code); }
-}
+export { QueryFailure } from '@1hive/honey-sdk/web/profile';
 export type Kind = 'proposals' | 'votes';
 export type Area = Kind | 'cases';
 export const validId = (id: string) => /^(0|[1-9]\d{0,77})$/.test(id) && BigInt(id) < 2n ** 256n;
@@ -82,6 +80,11 @@ export function parseProfile(input: Record<string, string | undefined>) {
       (!adapter || !stakeCore || !validAddress(stakeCore) || !stakeCourtId || !validId(stakeCourtId) ||
       BigInt(stakeCourtId) === 0n || BigInt(stakeCourtId) >= 2n ** 96n)) throw new Error();
   const stake = stakeCore && stakeCourtId ? { core: getAddress(stakeCore), courtId: stakeCourtId } : undefined;
-  return { stake, appealKit: appealKit ? getAddress(appealKit) : undefined, evidenceFromBlock, jurySimulation, chainId, dao, adapter: adapter as HexAddress | undefined, rpcUrl: endpoint(rpcUrl), env, known, source } as const;
+  const contracts = {
+    ...(env.ONEHIVE_AGREEMENT ? { agreement: getAddress(env.ONEHIVE_AGREEMENT) } : {}),
+    ...(env.ONEHIVE_CONVICTION_VOTING ? { conviction: getAddress(env.ONEHIVE_CONVICTION_VOTING) } : {}),
+    ...(env.ONEHIVE_DISPUTABLE_VOTING ? { decision: getAddress(env.ONEHIVE_DISPUTABLE_VOTING) } : {})
+  };
+  return { honey: TOKENS.HNY, contracts, verifiedTestDao: false, stake, appealKit: appealKit ? getAddress(appealKit) : undefined, evidenceFromBlock, jurySimulation, chainId, dao, adapter: adapter as HexAddress | undefined, rpcUrl: endpoint(rpcUrl), env, known, source } as const;
 }
 export type Profile = ReturnType<typeof parseProfile>;

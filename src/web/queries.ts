@@ -1,25 +1,28 @@
+import { previewDecisionVote, queryStakeAllowance, queryEscalation, queryPartyEvidence, queryChallenge, queryStake } from './preview.js';
 import { createPublicClient, encodeFunctionData, http } from 'viem';
-import { createViemChainClient, type ChainClient, type ContractReadRequest } from '../onehive/clients/chain.js';
+import { createViemChainClient, type ChainClient, type ContractReadRequest } from '@1hive/honey-sdk/onehive/clients/chain';
 import { listGardenProposals, resolveGardensSubgraphUrl, type GardenProposalSummary } from '../onehive/clients/garden.js';
 import { readConvictionProposal, buildAddProposalPreview, convictionVotingAddress } from '../onehive/tools/governance.js';
 import { readDecisionVote, decisionVotingAddress } from '../onehive/tools/decision.js';
 import { readAgreementCourtStatus } from '../onehive/tools/agreement-court.js';
-import { pageSize, validId, QueryFailure, type IndexedState, type Area, type Kind, type Profile } from './profile.js';
-import type { HexAddress } from '../onehive/schemas.js';
+import { pageSize, validId, type IndexedState, type Area, type Kind, type Profile } from './profile.js';
+import { QueryFailure } from '@1hive/honey-sdk/web/profile';
+import type { HexAddress } from '@1hive/honey-sdk/onehive/schemas';
 
-import { evidenceEvent, observeJury, previewBallot, readPartyEvidence, type Ballot, type JuryDeps, type JuryRequest } from './jury.js';
-import { readSettlement } from './settlement.js';
-import { readJuryTiming } from './jury-timing.js';
-import { previewDecisionVote, type DecisionVotePreviewInput } from './decision-preview.js';
-import { queryStakeAllowance, type StakeAllowancePreview } from './stake-allowance.js';
-import { queryAppealWindow } from './appeal-window.js';
-import { queryEscalation, type EscalationQuote, type EscalationPreview } from './escalation.js';
-import { queryPartyEvidence, type PartyEvidenceQuote, type PartyEvidencePreview } from './party-evidence.js';
-import { queryChallenge, type ChallengeQuote, type ChallengePreview } from './challenge.js';
-import { queryStake, type StakeDeps, type StakePreview, type StakeRead } from './stake.js';
-import { classicAbi } from '../kleros-court/abis.js';
+import { evidenceEvent, observeJury, previewBallot, readPartyEvidence, type Ballot, type JuryDeps, type JuryRequest } from '@1hive/honey-sdk/web/jury';
+import { readSettlement } from '@1hive/honey-sdk/web/settlement';
+import { readJuryTiming } from '@1hive/honey-sdk/web/jury-timing';
+import { type DecisionVotePreviewInput } from '@1hive/honey-sdk/web/decision-preview';
+import { type StakeAllowancePreview } from '@1hive/honey-sdk/web/stake-allowance';
+import { queryAppealWindow } from '@1hive/honey-sdk/web/appeal-window';
+import { type EscalationQuote, type EscalationPreview } from '@1hive/honey-sdk/web/escalation';
+import { type PartyEvidenceQuote, type PartyEvidencePreview } from '@1hive/honey-sdk/web/party-evidence';
+import { type ChallengeQuote, type ChallengePreview } from '@1hive/honey-sdk/web/challenge';
+import { type StakeDeps, type StakePreview, type StakeRead } from '@1hive/honey-sdk/web/stake';
+import { classicAbi } from '@1hive/honey-sdk/kleros-abis';
 
-export { QueryFailure };
+export { QueryFailure, StalePreview };
+import { StalePreview } from './preview.js';
 export type ProposalInput = { from: HexAddress; beneficiary: HexAddress; title: string; link: string; amount: string; stable: boolean };
 export type Query = { op: 'list'; area: Area; page: number; state?: IndexedState } | { op: 'detail'; kind: Kind; id: string } | { op: 'preview'; input: ProposalInput } | { op: 'jury'; input: JuryRequest } | { op: 'jury-preview'; input: Ballot } | { op: 'settlement'; kind: Kind; id: string } | { op: 'appeal'; kind: Kind; id: string } | { op: 'escalation'; input: EscalationQuote } | { op: 'escalation-preview'; input: EscalationPreview } | { op: 'evidence'; input: PartyEvidenceQuote } | { op: 'evidence-preview'; input: PartyEvidencePreview } | { op: 'challenge'; input: ChallengeQuote } | { op: 'challenge-preview'; input: ChallengePreview } | { op: 'decision-preview'; input: DecisionVotePreviewInput } | { op: 'stake-allowance'; input: StakeAllowancePreview } | { op: 'jury-inbox'; account: HexAddress; page: number } | { op: 'stake'; input: StakeRead } | { op: 'stake-preview'; input: StakePreview };
 type Candidate = { kind: Kind; id: string; title: string; state: string };
@@ -58,8 +61,6 @@ export function liveDependencies(p: Profile): Deps {
       await rpc.call({ to, account, data: encodeFunctionData({ abi: classicAbi, functionName: 'castVote', args }), blockNumber });
     }
   };
-  // The shared CLI factory also serves wallet callers. Keep signing out of this worker's client.
-  delete client.sendTransaction;
   const stake: StakeDeps = {
     chain: () => rpc.getChainId(),
     block: () => rpc.getBlock({ blockTag: 'latest' }),
@@ -103,7 +104,7 @@ function classify(action: CourtAction) {
   if (!ch) return 'No challenge';
   if (ch.state === 'Unknown') return 'Unknown';
   if (ch.disputeId === null) return 'No dispute';
-  if (action.setting.kind === 'legacy-celeste') return 'Legacy Celeste';
+  if (action.setting.kind === 'legacy-celeste') return 'Legacy Disputes';
   const court = ch.court;
   if (action.setting.kind !== 'configured-kleros-adapter' || !court || court.coreRuled === null ||
       court.coreRuled !== court.finalised || court.period === 'unknown' || court.period === null) return 'Unknown';
@@ -116,7 +117,7 @@ function classify(action: CourtAction) {
 
 async function courtStatus(p: Profile, record: { kind: Kind; id: string }, client: ChainClient) {
   const selector = record.kind === 'proposals' ? { proposalId: record.id } : { voteId: record.id };
-  const result = await readAgreementCourtStatus({ chainId: p.chainId, ...(p.adapter ? { adapter: p.adapter } : {}), ...selector }, client);
+  const result = await readAgreementCourtStatus({ chainId: p.chainId, ...(p.adapter ? { adapter: p.adapter } : {}), ...selector, ...(p.contracts.agreement ? { agreement: p.contracts.agreement } : {}) }, client, { conviction: p.contracts.conviction ?? convictionVotingAddress(), decision: p.contracts.decision ?? decisionVotingAddress() });
   const action = result.data?.action;
   if (!result.ok || !action) return { state: 'Unknown' as const, reason: 'Agreement link unavailable or inconsistent.' };
   const ch = action.latestChallenge;
@@ -131,8 +132,8 @@ async function courtStatus(p: Profile, record: { kind: Kind; id: string }, clien
 }
 
 async function appDetail(p: Profile, kind: Kind, id: string, client: ChainClient) {
-  if (kind === 'proposals') return readConvictionProposal({ proposalId: id, chainId: p.chainId }, client);
-  const result = await readDecisionVote({ voteId: id, chainId: p.chainId }, { client });
+  if (kind === 'proposals') return readConvictionProposal({ proposalId: id, chainId: p.chainId }, client, p.contracts.conviction);
+  const result = await readDecisionVote({ voteId: id, chainId: p.chainId }, { client, ...p.contracts });
   if (!result.ok || !result.data) throw new QueryFailure('unavailable');
   return result.data;
 }
@@ -248,7 +249,7 @@ export async function query(p: Profile, q: Query, deps: Deps) {
   if (q.op === 'preview') {
     const v = q.input;
     const result = await buildAddProposalPreview({ chainId: p.chainId, from: v.from, beneficiary: v.beneficiary,
-      title: v.title, link: v.link, requestedAmountHnyOrWxDai: v.amount, stableRequestAmount: v.stable }, { client });
+      title: v.title, link: v.link, requestedAmountHnyOrWxDai: v.amount, stableRequestAmount: v.stable }, { client, ...p.contracts });
     if (!result.ok || result.data?.simulation.status !== 'success') throw new QueryFailure('simulation');
     const tx = result.data;
     return { simulation: tx.simulation.status, method: tx.decoded.method, from: tx.from, to: tx.to,
@@ -261,7 +262,7 @@ export async function query(p: Profile, q: Query, deps: Deps) {
     const binding = juryBinding(link);
     if (!binding) throw new QueryFailure('jury-not-ready');
     const view = await observeJury(p, snap.client, binding, q.input.account);
-    if (q.op === 'jury-preview') return previewBallot(q.input, view, deps.jury, BigInt(snap.block));
+    if (q.op === 'jury-preview') return previewBallot(q.input, view, deps.jury, BigInt(snap.block), p.chainId);
     const block = BigInt(snap.block);
     const [evidence, timestamp] = await Promise.all([
       readPartyEvidence(p, deps.jury, binding.arbitrator, BigInt(binding.dispute), block),

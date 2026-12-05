@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
 import { encodeFunctionData, type Hex } from 'viem';
 import { caseFixture, adapter, agreement, app, core, classic, coreId, other, juror } from '../kleros-court/fixture.js';
-import { adapterAbi, classicAbi, coreAbi } from '../../src/kleros-court/abis.js';
-import { convictionVotingAbi } from '../../src/onehive/abis/convictionVoting.js';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
+import { adapterAbi, classicAbi, coreAbi } from '@1hive/honey-sdk/kleros-abis';
+import { convictionVotingAbi } from '@1hive/honey-sdk/abis/convictionVoting';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
 import { TOKENS } from '../../src/onehive/addresses.js';
-import { queryAppealWindow, appealReadAbi } from '../../src/web/appeal-window.js';
+import { queryAppealWindow, appealReadAbi } from '@1hive/honey-sdk/web/appeal-window';
 import { parseProfile } from '../../src/web/profile.js';
-import type { StakeDeps } from '../../src/web/stake.js';
+import type { StakeDeps } from '@1hive/honey-sdk/web/stake';
 
 const p = parseProfile({ HONEY_WEB_CHAIN_ID:'31337', FORK_RPC_URL:'http://localhost:8545', HONEY_WEB_ADAPTER:adapter,
   ONEHIVE_CONVICTION_VOTING:app, ONEHIVE_AGREEMENT:agreement, HONEY_WEB_APPEAL_KIT:classic });

@@ -1,0 +1,57 @@
+# Contributing to Honey CLI
+
+## Honey standards
+
+- [Principles](https://github.com/1hive-llc/honey-standards/blob/main/principles.md)
+- [Protocol layer](https://github.com/1hive-llc/honey-standards/blob/main/protocol-layer.md)
+- [CLI guide](https://github.com/1hive-llc/honey-standards/blob/main/guides/cli.md) for command, flag, and JSON compatibility.
+- [Signer and agents guide](https://github.com/1hive-llc/honey-standards/blob/main/guides/signer-and-agents.md) for delegated authority and receipt handling.
+- [Web app guide](https://github.com/1hive-llc/honey-standards/blob/main/guides/web-app.md) for the standalone preview desk.
+- Use the [Honey glossary](https://github.com/1hive-llc/honey-standards/blob/main/glossary.md) in member-facing copy.
+
+This file is the repository’s layer 4 guide.
+
+## Local rules
+
+Honey CLI owns command dispatch, tool envelopes, configuration, local custody,
+the signer boundary, and the standalone preview desk. Use declared SDK exports
+for protocol amounts, ABIs, reads, previews, and policy checks. Preserve public
+command aliases, JSON envelopes, exit status, and signer v1 hash binding.
+
+Keep tests synthetic and offline. Keep secrets, live manifests, deployment data,
+transaction traces and screenshots outside Git. Require separate authorization
+for any real signing, submission, or deployment.
+
+## Set up and run checks
+
+Use Node 22, npm and Git. Configure Git read access to the private SDK repository
+through your credential helper. Keep credentials outside dependency URLs.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm audit --audit-level=high --omit=dev
+npm run test:leaks
+npm pack
+```
+
+The preview desk smoke test requires Chromium and a separate output directory.
+
+```sh
+CHROMIUM_PATH="$(command -v chromium)" HONEY_SCREENSHOT_DIR="$(mktemp -d)" npm run test:desk
+```
+
+## Propose a change
+
+Use a GitHub issue or pull request. List affected CLI entry points, signer or SDK
+interfaces, compatibility changes, and checks run. Include the SDK revision for
+changes to protocol behavior.
+
+## Security reporting
+
+Use the private channel in [the security policy](SECURITY.md). Include a
+redacted reproduction, version and impact. Keep sensitive evidence private.
+
+## Before you push
+
+`npm install` turns on a pre-push hook (`.githooks/pre-push`) that runs the leak scan and [gitleaks](https://github.com/gitleaks/gitleaks#installing) on the commits you are pushing. Install gitleaks first; the push stops if either check finds something. Maintainers point `LEAK_DENYLIST_FILE` at the organisation's private list of extra leak rules. CI runs the leak scan again.

@@ -1,15 +1,15 @@
 // Synthetic contract records for UI comparison and local browser QA. No network transports.
 import { custom, decodeFunctionData, encodeFunctionResult, encodeAbiParameters, keccak256, parseAbi, stringToHex, zeroAddress, type Abi, type Hex } from 'viem';
 import { ONEHIVE, TOKENS } from '../../src/onehive/addresses.js';
-import { convictionVotingAbi } from '../../src/onehive/abis/convictionVoting.js';
-import { disputableVotingAbi } from '../../src/onehive/abis/disputableVoting.js';
-import { agreementAbi } from '../../src/onehive/abis/agreement.js';
+import { convictionVotingAbi } from '@1hive/honey-sdk/abis/convictionVoting';
+import { disputableVotingAbi } from '@1hive/honey-sdk/abis/disputableVoting';
+import { agreementAbi } from '@1hive/honey-sdk/abis/agreement';
 import { createViemChainClient } from '../../src/onehive/clients/chain.js';
 import type { GardenProposalsParams, GardenProposalSummary } from '../../src/onehive/clients/garden.js';
-import { erc20Abi } from '../../src/onehive/abis/erc20.js';
-import { adapterAbi, classicAbi, coreAbi, eligibilityAbi, sortitionAbi, strategyAbi } from '../../src/kleros-court/abis.js';
-import type { StakeDeps } from '../../src/web/stake.js';
-import type { JuryDeps } from '../../src/web/jury.js';
+import { erc20Abi } from '@1hive/honey-sdk/abis/erc20';
+import { adapterAbi, classicAbi, coreAbi, courtParamsEnd, eligibilityAbi, sortitionAbi, strategyAbi } from '@1hive/honey-sdk/kleros-abis';
+import type { StakeDeps } from '@1hive/honey-sdk/web/stake';
+import type { JuryDeps } from '@1hive/honey-sdk/web/jury';
 import { parseProfile } from '../../src/web/profile.js';
 
 export const adapter = '0x1111111111111111111111111111111111111111';
@@ -47,7 +47,7 @@ export function fixture(options: { chain?: number; linked?: boolean; failCore?: 
   const ballots: Parameters<JuryDeps['simulateBallot']>[] = [];
   const calls: { method: string; tag?: string; to?: string }[] = [];
   const abis: Record<string, Abi> = {
-    [ONEHIVE.CONVICTION_VOTING]: convictionVotingAbi, [ONEHIVE.DISPUTABLE_VOTING]: disputableVotingAbi,
+    [ONEHIVE.CONVICTION_VOTING.toLowerCase()]: [...convictionVotingAbi, ...parseAbi(['function stableTokenOracle() view returns (address)'])], [ONEHIVE.DISPUTABLE_VOTING]: disputableVotingAbi,
     [ONEHIVE.AGREEMENT]: [...agreementAbi, ...setting, ...parseAbi(['function canPerformChallenge(uint256,address) view returns (bool)'])],
     [adapter]: [...adapterAbi, ...parseAbi(['function getDisputeFees() view returns (address,address,uint256)'])], [core]: [...coreAbi, ...parseAbi([
       'function appealPeriod(uint256) view returns (uint256,uint256)', 'function getDisputeFeeToken(uint256) view returns (address)',
@@ -123,6 +123,9 @@ export function fixture(options: { chain?: number; linked?: boolean; failCore?: 
       if (functionName === 'maxStakePerJuror' || functionName === 'maxTotalStaked') return result(100000n * unit);
       if (functionName === 'totalStaked') return result(50n * unit);
       if (functionName === 'phase') return result(options.stakePhase);
+      if (functionName === 'delayedStakeReadIndex') return result(1n);
+      if (functionName === 'delayedStakeWriteIndex') return result(0n);
+      if (functionName === 'symbol') return result('HNY');
       if (functionName === 'decimals') return result(18);
       if (functionName === 'balanceOf') return result(80n * unit);
       if (functionName === 'allowance' && args?.[0] === actor && args?.[1] === core) return result(options.zeroAllowance ? 0n : 75n * unit);
@@ -131,6 +134,9 @@ export function fixture(options: { chain?: number; linked?: boolean; failCore?: 
       if (functionName === 'setStake' && tx.from === actor && to === core && args?.[0] === 1n) return '0x';
     }
     const id = BigInt(String(args?.[0] ?? 0));
+    if (functionName === 'stableTokenOracle') return result(adapter);
+    if (functionName === 'addProposal' && tx.from === actor) return '0x';
+    if (functionName === 'ABSTAIN_PROPOSAL_ID') return result(1n);
     if (functionName === 'getProposal' && id >= 13n && id <= 21n) {
       const status = id === 21n && !options.noCases ? 1 : id === 19n || id === 15n || id === 14n ? 3 : id === 17n ? 2 : 0;
       return result([10n ** 20n, true, actor, 25n * 10n ** 18n, 800n, block - 10n, id + 100n, status, actor, 945n]);
@@ -166,7 +172,9 @@ export function fixture(options: { chain?: number; linked?: boolean; failCore?: 
       repartitions: 0n, pnkPenalties: 0n, drawnJurors: [actor, otherJuror, actor], drawnJurorFromCourtIDs: [5n,5n,5n],
       sumFeeRewardPaid: 0n, sumPnkRewardPaid: 0n, feeToken: options.appeal === 'other-token' ? actor : TOKENS.HNY, drawIterations: 3n, courtParamsIndex: 0n,
       __gap: Array(10).fill(0n) });
-    if (functionName === 'getAdditionalCourtParams' && id === 5n) return result({
+    if (functionName === 'getTimesPerPeriod') return result([120n, 120n, 120n, 120n]);
+    if (functionName === 'getAdditionalCourtParams' && id === 1n && args?.[1] !== 0n) throw { data: courtParamsEnd };
+    if (functionName === 'getAdditionalCourtParams' && (id === 5n || id === 1n)) return result({
       hiddenVotes: options.hidden ?? false, jurorsForCourtJump: 5n, timesPerPeriod: [120n,120n,120n,120n] });
     if (functionName === 'disputeKits' && id === 1n) return result(kit);
     if (functionName === 'arbitrationPaused') return result(options.paused ?? false);

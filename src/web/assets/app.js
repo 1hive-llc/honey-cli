@@ -1,9 +1,10 @@
 const $ = id => document.getElementById(id);
-const names = { proposals: 'Conviction proposals', votes: 'Decision votes', cases: 'Kleros cases', 'jury-inbox': 'My Jury inbox' };
+const displayState = value => value === 'Active Kleros case' ? 'Active dispute' : value;
+const names = { proposals: 'Conviction proposals', votes: 'Decision votes', cases: 'Disputes', 'jury-inbox': 'My Keepers inbox' };
 const singular = kind => kind === 'votes' ? 'Decision vote' : 'Conviction proposal';
 const chainNames = { 100: 'Gnosis', 10200: 'Chiado', 31337: 'Local fork' };
 const modes = { fixture: 'Synthetic fixture', profile: 'Configured profile' };
-const sources = { gardens: 'Gardens index', 'known-ids': 'Operator-listed IDs', none: 'Direct ID lookup' };
+const sources = { chain: 'On-chain records', gardens: 'Gardens index', 'known-ids': 'Operator-listed IDs', none: 'Direct ID lookup' };
 // Fictional text keyed only to the synthetic demo references.
 const demoEvidence = new Map([
   ['ipfs://demo-evidence', ['Proposal submitter', 'The grant pays for pruning, irrigation repairs, and public volunteer days. The proposal includes a season budget and promises to publish receipts.']],
@@ -69,7 +70,7 @@ function render() {
           (row.court.period ? ' · ' + row.court.period : '')));
       } else if (row.title) label.append(node('strong', row.title), node('small', identity));
       else label.append(node('strong', identity));
-      const status = node('span', row.state, row.state === 'Unknown' ? 'state uncertain' : 'state');
+      const status = node('span', displayState(row.state), row.state === 'Unknown' ? 'state uncertain' : 'state');
       if (['Cancelled', 'Executed', 'Rejected', 'Settled'].includes(row.state)) status.classList.add('closed-state');
       if (['Disputed', 'Challenged', 'Active Kleros case'].includes(row.state)) status.classList.add('action-needed');
       if (area === 'jury-inbox') {
@@ -96,7 +97,7 @@ function render() {
       'No assignments found among the candidates on this page.';
     else if (area === 'cases' && !text && $('case-state').value === 'Active Kleros case') {
       message = result.coverage === 'partial' ? 'No active cases verified on this partial page. Some candidates or index records could be missing.' :
-        'No active Kleros cases found among the candidate records on this page.';
+        'No active Disputes found among the candidate records on this page.';
     } else if (!result.scanned) message = 'The selected source returned no records for this page.';
     container.append(node('p', message, 'empty'));
   }
@@ -114,13 +115,13 @@ async function loadList() {
   $('source').textContent = {
     proposals: 'Browse funding and signaling proposals from the 1Hive community.',
     votes: 'Review governance decisions and see which votes are open.',
-    cases: 'Follow Honey challenges and their linked Kleros cases.',
+    cases: 'Follow Honey challenges and their linked disputes.',
   }[area] || '';
   const inbox = area === 'jury-inbox';
   $('inbox-form').hidden = !inbox;
   $('inbox-demo').hidden = ctx.mode !== 'fixture';
   $('record-filters').hidden = inbox;
-  if (inbox) $('source').textContent = 'See where you’re assigned and what needs your vote. This checks linked Honey cases, not the entire court. The configured RPC receives the public address.';
+  if (inbox) $('source').textContent = 'See where you’re assigned and what needs your vote. This checks linked Honey cases, not the entire Disputes system. The configured RPC receives the public address.';
   $('preview').hidden = area !== 'proposals';
   $('lookup').hidden = area === 'cases';
   $('case-filter').hidden = area !== 'cases';
@@ -138,7 +139,7 @@ async function loadList() {
     if (request.signal.aborted) return;
     result = data;
     $('next').disabled = !result.hasNext || page >= 99999;
-    if (data.coverage === 'no-adapter') notice('No Kleros adapter configured. Case coverage is unavailable.', true);
+    if (data.coverage === 'no-adapter') notice('No Disputes adapter configured. Case coverage is unavailable.', true);
     else if (data.coverage === 'no-list-source') notice('No list source configured.', true);
     else {
       const coverage = [provenance(data.block)];
@@ -238,13 +239,13 @@ function nextSteps(container, d) {
     const script = d.kind === 'votes' ? ' --execution-script "${EXECUTION_SCRIPT:?set reviewed EXECUTION_SCRIPT}"' : '';
     command(group, 'Simulate app execution', base + prefix + ' execute ' + d.id + script + ' --from "${ACTOR:?set ACTOR}"' + flags);
   }
-  group.append(node('p', 'The CLI has unsigned court finalization and Agreement resolution previews. This browser does not submit them.'));
+  group.append(node('p', 'The CLI has unsigned dispute finalization and Agreement resolution previews. This browser does not submit them.'));
   container.append(group);
 }
 function addJury(container, kind, id, request, initialAccount) {
   const panel = node('section', undefined, 'jury-panel');
   const load = node('form');
-  const accountLabel = node('label', 'Juror public wallet address');
+  const accountLabel = node('label', 'Keeper public wallet address');
   const account = node('input');
   account.value = initialAccount || '';
   account.required = true;
@@ -259,7 +260,7 @@ function addJury(container, kind, id, request, initialAccount) {
   const status = node('p');
   status.setAttribute('role', 'status');
   const contents = node('div');
-  panel.append(node('h3', 'My Jury'), node('p', 'Check seats and evidence for this case. The configured RPC receives the public address; no wallet is connected.'), status, contents);
+  panel.append(node('h3', 'My Keepers'), node('p', 'Check seats and evidence for this case. The configured RPC receives the public address; no wallet is connected.'), status, contents);
   if (initialAccount) {
     const wallet = node('details', undefined, 'wallet-switch');
     wallet.append(node('summary', 'Change public wallet'), load);
@@ -267,7 +268,7 @@ function addJury(container, kind, id, request, initialAccount) {
   } else panel.insertBefore(load, status);
   container.append(panel);
   if (ctx.mode === 'fixture') {
-    const sample = node('button', 'Try the demo juror');
+    const sample = node('button', 'Try the demo Keeper');
     sample.type = 'button';
     sample.onclick = () => { account.value = '0x3333333333333333333333333333333333333333'; load.requestSubmit(); };
     load.append(sample);
@@ -289,13 +290,13 @@ function addJury(container, kind, id, request, initialAccount) {
       return;
     }
     const turn = ++generation;
-    status.textContent = 'Reading court assignment and evidence…';
+    status.textContent = 'Reading Keeper assignment and evidence…';
     contents.replaceChildren();
     try {
       const d = await api('jury/' + kind + '/' + encodeURIComponent(id) + '?account=' + encodeURIComponent(address), request.signal);
       if (!current(turn, address)) return;
       const j = d.jury;
-      if (!j || d.mode !== ctx.mode || d.chainId !== ctx.chainId || d.block == null) throw new Error('No same-chain jury observation was returned.');
+      if (!j || d.mode !== ctx.mode || d.chainId !== ctx.chainId || d.block == null) throw new Error('No same-chain Keeper observation was returned.');
       status.textContent = '';
       const seats = Array.isArray(j.seats) ? j.seats : [];
       const meta = node('details');
@@ -355,7 +356,7 @@ function addJury(container, kind, id, request, initialAccount) {
       } else addJuryPreview(contents, { kind, id, address, j, available, turn, current, request });
       contents.append(meta);
     } catch (err) {
-      if (current(turn, address)) status.textContent = 'Jury details unavailable. ' + err.message;
+      if (current(turn, address)) status.textContent = 'Keeper details unavailable. ' + err.message;
     }
   };
   if (initialAccount) load.requestSubmit();
@@ -439,27 +440,27 @@ async function openDetail(kind, id, initialAccount = '', title, trigger, focus =
     if (request.signal.aborted) return;
     const data = d.data, c = d.court;
     const summary = node('section', undefined, 'case-summary');
-    summary.append(node('p', identity, 'record-id'), node('p', c.state, 'summary-title'));
+    summary.append(node('p', identity, 'record-id'), node('p', displayState(c.state), 'summary-title'));
     if (c.state === 'Active Kleros case' && c.period)
-      summary.append(node('p', c.period === 'vote' ? 'The court is voting. Jurors can check their seats below.' :
-        'Current court phase: ' + c.period + '.'));
+      summary.append(node('p', c.period === 'vote' ? 'Keepers are voting. Keepers can check their seats below.' :
+        'Current dispute phase: ' + c.period + '.'));
     summary.append(node('p', (kind === 'votes' ? 'Vote state: ' : 'Proposal state: ') + data.status, 'record-id'));
     detail.replaceChildren(summary);
     if (c.state === 'Active Kleros case' && c.courtKind === 'configured-kleros-adapter') {
       const timeline = node('ol', undefined, 'case-timeline');
-      timeline.append(node('li', kind === 'votes' ? 'Decision vote opened' : 'Proposal opened'), node('li', 'Challenge escalated to Kleros'));
-      const current = node('li', c.period === 'vote' ? 'Jury voting' : 'Court phase: ' + (c.period || 'unavailable'));
+      timeline.append(node('li', kind === 'votes' ? 'Decision vote opened' : 'Proposal opened'), node('li', 'Challenge escalated to Disputes'));
+      const current = node('li', c.period === 'vote' ? 'Keeper voting' : 'Dispute phase: ' + (c.period || 'unavailable'));
       current.setAttribute('aria-current', 'step');
       timeline.append(current);
       detail.append(timeline);
       if (!initialAccount) {
-        const jump = node('button', 'View jury assignment', 'primary');
+        const jump = node('button', 'View Keeper assignment', 'primary');
         jump.onclick = () => detail.querySelector('.wallet-form input')?.focus();
         detail.append(jump);
       }
     }
     const technical = node('details', undefined, 'technical');
-    technical.append(node('summary', 'Record and court details'), node('p', provenance(d.block)),
+    technical.append(node('summary', 'Record and dispute details'), node('p', provenance(d.block)),
       node('h3', 'App state'), fields([['App address', d.app]]));
     if (kind === 'proposals') {
       technical.append(fields([['State', data.status], ['Requested amount (base units)', data.requestedAmount],
@@ -469,13 +470,13 @@ async function openDetail(kind, id, initialAccount = '', title, trigger, focus =
     } else technical.append(fields([['State', data.status], ['Open for voting', data.isOpenForVoting], ['Can execute', data.canExecute],
       ['Yea (base units)', data.yea], ['Nay (base units)', data.nay], ['Total power (base units)', data.totalPower],
       ['Snapshot block', data.snapshotBlock], ['Execution script hash', data.executionScriptHash]]));
-    technical.append(node('h3', 'Agreement & court'), node('p', c.state + (c.reason ? ' · ' + c.reason : '')));
+    technical.append(node('h3', 'Agreement & Disputes'), node('p', displayState(c.state) + (c.reason ? ' · ' + c.reason : '')));
     if (c.actionId) {
       const entries = [['Agreement', c.agreement], ['Action ID', c.actionId], ['Action closed', c.closed],
-        ['Saved setting', c.setting], ['Arbitrator', c.arbitrator], ['Court identification', c.courtKind], ['Challenge state', c.challengeState]];
+        ['Saved setting', c.setting], ['Arbitrator', c.arbitrator], ['Disputes identification', ({'configured-kleros-adapter': 'Configured Disputes adapter', 'legacy-celeste': 'Legacy Disputes'}[c.courtKind] ?? c.courtKind)], ['Challenge state', c.challengeState]];
       if (c.challenge !== null) entries.push(['Challenge ID', c.challenge]);
       if (c.dispute !== null) entries.push(['Agreement dispute ID', c.dispute], ['Agreement ruling', c.agreementRuling]);
-      if (c.core) entries.push(['Core', c.core], ['Core dispute ID', c.coreDispute], ['Court ID', c.courtId], ['Core period', c.period],
+      if (c.core) entries.push(['Core', c.core], ['Core dispute ID', c.coreDispute], ['Dispute system ID', c.courtId], ['Core period', c.period],
         ['Core ruled', c.coreRuled], ['Adapter finalised', c.adapterFinalised], ['Adapter ruling', c.adapterRuling]);
       technical.append(fields(entries));
     }
@@ -562,8 +563,8 @@ function addPartyEvidence(container, kind, id, actionId, request) {
         !/^0x[0-9a-fA-F]{64}$/.test(q.blockHash) || !['submitter', 'challenger'].includes(q.role) || !['evidence', 'commit', 'vote', 'appeal', 'execution'].includes(q.period))
       throw new Error('Party eligibility was not verified for this dispute.');
     const quote = node('div');
-    quote.append(fields([['Verified party', q.role], ['Observed court period', q.period], ['Observation block hash', q.blockHash]]));
-    if (q.period === 'appeal') quote.append(node('p', 'Recording a reference during appeal does not mean jurors will review it.'));
+    quote.append(fields([['Verified party', q.role], ['Observed dispute period', q.period], ['Observation block hash', q.blockHash]]));
+    if (q.period === 'appeal') quote.append(node('p', 'Recording a reference during appeal does not mean Keepers will review it.'));
     localPreview(quote, 'evidence-form', request, () => quote.isConnected && partyForm.elements.account.value === account, async form => {
       const reference = form.elements.reference.value;
       const byteLength = new TextEncoder().encode(reference).length;
@@ -665,26 +666,26 @@ function addSettlement(container, kind, id, request) {
   container.append(node('h3', 'Settlement'), button, output);
   button.onclick = async () => {
     button.disabled = true;
-    output.textContent = 'Reading court and Agreement records…';
+    output.textContent = 'Reading dispute and Agreement records…';
     try {
       const d = await api('settlement/' + kind + '/' + encodeURIComponent(id), request.signal);
       if (request.signal.aborted) return;
       const r = d.receipt;
-      const stage = { 'before-callback': 'Court callback pending', 'awaiting-agreement': 'Awaiting Agreement resolution',
+      const stage = { 'before-callback': 'Dispute callback pending', 'awaiting-agreement': 'Awaiting Agreement resolution',
         'agreement-resolved': 'Agreement resolution recorded' }[r?.stage];
       if (!stage || d.block == null) throw new Error('No verified settlement stage was returned.');
       output.replaceChildren(node('h4', stage), node('p', provenance(d.block)), fields([['Core ruling (code)', r.coreRuling ?? 'Not recorded'],
         ['Adapter ruling (code)', r.adapterRuling ?? 'Not recorded'], ['Applied Agreement ruling (code)', r.appliedAgreementRuling ?? 'Not recorded'],
         ['Agreement action closed', r.actionClosed === true ? 'Yes' : r.actionClosed === false ? 'No' : 'Unknown']]));
       const n = r.roundCount;
-      output.append(node('p', n === '1' ? 'Only the initial court round is recorded.' :
-        typeof n === 'string' && /^[1-9][0-9]*$/.test(n) ? 'An appeal round opened. Court rounds recorded: ' + n + '.' : 'Court round count unavailable.'));
+      output.append(node('p', n === '1' ? 'Only the initial dispute round is recorded.' :
+        typeof n === 'string' && /^[1-9][0-9]*$/.test(n) ? 'An appeal round opened. Dispute rounds recorded: ' + n + '.' : 'Dispute round count unavailable.'));
       if (r.coreRuling != null) {
         const outcome = { '0': 'refused to rule', '1': 'favored the challenger', '2': 'favored the submitter' }[r.coreRuling];
-        if (outcome) output.append(node('p', 'The court ' + outcome + '. ' + (r.stage === 'agreement-resolved' ?
+        if (outcome) output.append(node('p', 'Keepers ' + outcome + '. ' + (r.stage === 'agreement-resolved' ?
           'Honey Agreement applied that ruling.' : 'Honey Agreement has not applied that ruling yet.')));
       }
-      output.append(node('p', 'This receipt does not verify appeal-backer withdrawals or juror reward claims.'));
+      output.append(node('p', 'This receipt does not verify appeal-backer withdrawals or Keeper reward claims.'));
       const a = r.amounts;
       if (a) output.append(node('h4', 'Recorded collateral and fees'), fields([['Collateral token', a.collateralToken],
         ['Action collateral (base units)', a.actionCollateralRaw], ['Challenge collateral (base units)', a.challengeCollateralRaw],
@@ -753,7 +754,7 @@ function openStake() {
   const status = node('p');
   status.setAttribute('role', 'status');
   const position = node('div');
-  detail.append(node('p', 'Read a public wallet’s stake in the configured court. The configured RPC receives the address. This browser cannot sign or broadcast.'), readForm, status, position);
+  detail.append(node('p', 'Read a public wallet’s stake in the configured Disputes system. The configured RPC receives the address. This browser cannot sign or broadcast.'), readForm, status, position);
   let generation = 0;
   const matches = (turn, account) => !request.signal.aborted && turn === generation && wallet.value.trim() === account;
   wallet.oninput = () => {
@@ -779,10 +780,10 @@ function openStake() {
       if (typeof d.account !== 'string' || d.account.toLowerCase() !== account.toLowerCase() || !/^0x[0-9a-fA-F]{64}$/.test(d.blockHash))
         throw new Error('The stake observation could not be identified.');
       status.textContent = 'Position read · ' + modes[ctx.mode] + (d.block ? ' · RPC block ' + d.block : '');
-      position.append(fields([['Wallet', d.account], ['Court', d.courtId], ['Observation block hash', d.blockHash],
-        ['Current court stake', formatStake(d.currentStakeRaw)], ['Total wallet stake', formatStake(d.totalStakeRaw)], ['Locked across courts', formatStake(d.totalLockedRaw)],
-        ['Minimum court stake', formatStake(d.minimumStakeRaw)], ['Wallet balance', formatStake(d.balanceRaw)],
-        ['Allowance to Kleros Core', formatStake(d.allowanceRaw)], ['Eligibility', d.eligible === true ? 'Eligible' : d.eligible === false ? 'Not eligible' : 'Unverified']]));
+      position.append(fields([['Wallet', d.account], ['Disputes', d.courtId], ['Observation block hash', d.blockHash],
+        ['Current Disputes stake', formatStake(d.currentStakeRaw)], ['Total wallet stake', formatStake(d.totalStakeRaw)], ['Locked across dispute systems', formatStake(d.totalLockedRaw)],
+        ['Minimum Disputes stake', formatStake(d.minimumStakeRaw)], ['Wallet balance', formatStake(d.balanceRaw)],
+        ['Allowance to Disputes Core', formatStake(d.allowanceRaw)], ['Eligibility', d.eligible === true ? 'Eligible' : d.eligible === false ? 'Not eligible' : 'Unverified']]));
       if (formatStake(d.currentStakeRaw) === 'Unavailable') { position.append(node('p', 'Current stake must be verified before preview.')); return; }
       position.append(node('p', 'Increasing stake may need a separate token approval. A reduction is not a refund quote: locked amounts can remain. A zero target requests unstaking, not immediate withdrawal.'));
       if (d.canPreview !== true) { position.append(node('p', 'This profile supports reading only; stake simulation is unavailable.')); return; }
@@ -796,7 +797,7 @@ function openStake() {
             approval.blockHash !== d.blockHash || approval.courtId !== d.courtId || !/^0x[0-9a-fA-F]{40}$/.test(approval.spender) ||
             formatStake(approval.approvalRaw) === 'Unavailable' || (mode === 'clear' && approval.approvalRaw !== '0'))
           throw new Error('No matching unsigned allowance returned. Load the position again.');
-        return [node('h4', 'Unsigned allowance simulation'), fields([['Spender (Kleros Core)', approval.spender],
+        return [node('h4', 'Unsigned allowance simulation'), fields([['Spender (Disputes Core)', approval.spender],
           ['Current allowance', formatStake(d.allowanceRaw)], ['Simulated new allowance', formatStake(approval.approvalRaw)],
           ['Observation block hash', d.blockHash]]), node('p', 'No tokens were approved or transferred. No allowance or stake changed.')];
       });
@@ -823,7 +824,7 @@ function stakePreview(container, observation, account, turn, matches, request) {
   const button = node('button', 'Simulate stake change', 'primary');
   const output = node('div');
   output.setAttribute('role', 'status');
-  form.append(label, node('p', 'Enter the full desired court stake, not how much to add. This does not approve tokens, sign or broadcast.'), button);
+  form.append(label, node('p', 'Enter the full desired Disputes stake, not how much to add. This does not approve tokens, sign or broadcast.'), button);
   container.append(form, output);
   let pending = false, revision = 0;
   target.oninput = () => { revision++; target.setCustomValidity(''); output.replaceChildren(); };
@@ -851,8 +852,8 @@ function stakePreview(container, observation, account, turn, matches, request) {
         ? 'Delayed if submitted. A queued change would not be applied yet and may fail later.'
         : 'Immediate path in simulation only. No stake changed.';
       output.replaceChildren(node('h4', 'Unsigned stake simulation'), node('p', delivery),
-        fields([['Current court stake', formatStake(d.currentStakeRaw)], ['Total target stake', formatStake(d.targetStakeRaw)],
-          ['Locked across courts', formatStake(d.totalLockedRaw)], ['Observation block hash', d.blockHash]]),
+        fields([['Current Disputes stake', formatStake(d.currentStakeRaw)], ['Total target stake', formatStake(d.targetStakeRaw)],
+          ['Locked across dispute systems', formatStake(d.totalLockedRaw)], ['Observation block hash', d.blockHash]]),
         node('p', 'This is not a withdrawal or refund quote. No signing or submission occurred.'));
     } catch (err) {
       if (matches(turn, account) && revision === inputRevision) output.textContent = 'Stake preview unavailable. ' + err.message;
@@ -936,7 +937,7 @@ async function start() {
     $('context').textContent = ctx.mode === 'fixture' ? 'Demo data · No live transactions' : chainNames[ctx.chainId] + ' · Local workspace';
     $('environment-mode').textContent = ctx.localSimulation || ctx.mode === 'fixture' ? 'Simulation only' : 'No live transactions';
     $('scope').replaceChildren(fields([['List source', sources[ctx.source]], ['Indexed DAO', ctx.dao],
-      ['Kleros adapter', ctx.adapter ?? 'Unconfigured']]));
+      ['Disputes adapter', ctx.adapter ?? 'Unconfigured']]));
     await loadList();
   } catch { $('context').textContent = 'Local profile unavailable.'; notice('Could not read local context. Refresh to retry.', true); }
 }
