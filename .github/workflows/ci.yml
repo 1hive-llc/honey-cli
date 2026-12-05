@@ -19,18 +19,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-      - name: Authenticate to the private SDK repository
-        env:
-          GH_TOKEN: ${{ secrets.HONEY_SDK_READ_TOKEN }}
-        run: |
-          test -n "$GH_TOKEN"
-          gh auth setup-git --hostname github.com
-          # npm tries SSH for GitHub dependencies; send it over HTTPS with the token.
-          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-        shell: bash
+      - name: Fetch GitHub dependencies over HTTPS
+        run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
       - run: npm ci --ignore-scripts
-        env:
-          GH_TOKEN: ${{ secrets.HONEY_SDK_READ_TOKEN }}
       - run: npm run check
       - run: npm audit --audit-level=high --omit=dev
       - run: npm run test:leaks
