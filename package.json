@@ -33,7 +33,8 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
     "test:leaks": "node scripts/test-leaks.mjs",
-    "test:desk": "node test/web/browser-smoke.cjs"
+    "test:desk": "node test/web/browser-smoke.cjs",
+    "prepare": "node scripts/install-hooks.mjs"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

@@ -19,17 +19,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-      - name: Install using read-only SDK access
+      - name: Authenticate to the private SDK repository
         env:
-          HONEY_SDK_READ_TOKEN: ${{ secrets.HONEY_SDK_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.HONEY_SDK_READ_TOKEN }}
         run: |
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0='credential.https://github.com/1hive-llc/honey-sdk.git.helper'
-          export GIT_CONFIG_VALUE_0='!f() { if [ "$1" = get ] && [ -n "$HONEY_SDK_READ_TOKEN" ]; then printf "username=x-access-token\npassword=%s\n" "$HONEY_SDK_READ_TOKEN"; fi; }; f'
-          export GIT_TERMINAL_PROMPT=0
-          npm ci --ignore-scripts
+          test -n "$GH_TOKEN"
+          gh auth setup-git --hostname github.com
+          # npm tries SSH for GitHub dependencies; send it over HTTPS with the token.
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+        shell: bash
+      - run: npm ci --ignore-scripts
+        env:
+          GH_TOKEN: ${{ secrets.HONEY_SDK_READ_TOKEN }}
       - run: npm run check
       - run: npm audit --audit-level=high --omit=dev
       - run: npm run test:leaks
-        env:
-          LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}

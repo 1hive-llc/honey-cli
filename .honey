@@ -51,3 +51,7 @@ changes to protocol behavior.
 
 Use the private channel in [the security policy](SECURITY.md). Include a
 redacted reproduction, version and impact. Keep sensitive evidence private.
+
+## Before you push
+
+`npm install` turns on a pre-push hook (`.githooks/pre-push`) that runs the leak scan and [gitleaks](https://github.com/gitleaks/gitleaks#installing) on the commits you are pushing. Install gitleaks first; the push stops if either check finds something. Maintainers point `LEAK_DENYLIST_FILE` at the organisation's private list of extra leak rules. CI runs the leak scan again.
