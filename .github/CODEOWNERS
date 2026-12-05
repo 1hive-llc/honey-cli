@@ -1,2 +1,16 @@
-# Changes to main need approval from a maintainer.
-* @1hive-llc/maintainers
+# Changes to these paths need a maintainer review. Everything else merges on green CI.
+
+# Repository rules, CI and the pre-push checks.
+/.github/ @1hive-llc/maintainers
+/.githooks/ @1hive-llc/maintainers
+/.honey @1hive-llc/maintainers
+/scripts/test-leaks.mjs @1hive-llc/maintainers
+/scripts/install-hooks.mjs @1hive-llc/maintainers
+
+# Signer and keystore: these hold keys and approve transactions.
+/bin/honey-signer.mjs @1hive-llc/maintainers
+/src/honey-signer.ts @1hive-llc/maintainers
+/src/onehive/signer-*.ts @1hive-llc/maintainers
+/src/onehive/keystore*.ts @1hive-llc/maintainers
+/docs/KEYSTORE.md @1hive-llc/maintainers
+/docs/SIGNING_BOUNDARY.md @1hive-llc/maintainers
