@@ -22,6 +22,18 @@ the request ID and includes a transaction hash if submitted. The daemon binds
 the request to its unlocked account and independently checks the deployment,
 simulation, local policy and receipt.
 
-Keep the listener within a trusted local boundary. The v1 transport uses the
-local socket or network boundary for access. Keep passphrases and private keys
-out of arguments, request JSON, and logs. See the [keystore guide](KEYSTORE.md).
+Use a Unix socket in an operator-owned directory. The daemon restricts socket
+access to the owner. For TCP, keep both the daemon and CLI on loopback and set
+`HONEY_SIGNER_TOKEN_FILE` to a private file containing a random bearer token.
+Use HTTPS for bearer authentication to a remote external signer. Keep the
+token, passphrases and keys out of arguments, signer JSON and logs.
+
+Create a token file once and point both processes at it.
+
+```sh
+umask 077
+node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > signer.token
+export HONEY_SIGNER_TOKEN_FILE="$PWD/signer.token"
+```
+
+See the [keystore guide](KEYSTORE.md) for local policy.
