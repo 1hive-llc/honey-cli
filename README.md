@@ -50,6 +50,42 @@ simulation before supplying the exact confirmation phrase to `honey submit`. The
 again and verifies mined receipts. See the [CLI contract](docs/CLI_CONTRACT.md)
 and [signing boundary](docs/SIGNING_BOUNDARY.md).
 
+### Agreement collateral
+
+Before creating a proposal or Decision vote, check the Agreement collateral for
+the sender. The default app is `conviction`. Use `--app decision` for Decision Voting.
+
+```sh
+honey disputes collateral --from ACCOUNT --app conviction --chain 100 --manifest PATH
+honey disputes collateral --from ACCOUNT --app conviction --chain 100 --manifest PATH --prepare --json > collateral.json
+```
+
+The JSON report includes the wallet balance and collateral shortfalls in token units.
+`--prepare` includes one unsigned preview per required step, in order. In JSON,
+each entry in `data.previews` can be saved as a separate submit preview. Use the
+same manifest, accept the current Agreement if prompted, and wait for each step
+to confirm before submitting the next. Submit checks the live shortfall again.
+
+### WalletConnect
+
+1. Run `honey walletconnect pair --wait` and have the person approve the pairing
+   in their wallet. Use `honey walletconnect sessions` to list sessions.
+2. Before running `submit`, paste the preview's `walletCheck.chatSummary` into
+   chat and wait for the person's approval. For example:
+
+   > Approve token spending. Please approve before I send the request to your
+   > wallet. Gnosis (chain 100), ERC20 address ending 5555, approve (0x095ea7b3),
+   > value 0 xDAI. Token amount 1.25 HNY. Spender
+   > 0x3333333333333333333333333333333333333333. Your wallet should show the
+   > same address and code. Reject the request if they differ.
+
+3. After they approve in chat, run
+   `honey submit preview.json --manifest PATH --confirm "EXACT PHRASE" --walletconnect`.
+   The person can use the wallet's raw-data view to verify the first four bytes.
+
+Use `honey walletconnect disconnect --topic TOPIC` to remove one session, or
+`honey walletconnect disconnect` to remove all sessions.
+
 To open the preview desk with synthetic data, run
 `node --import tsx examples/governance/preview.ts` from the checkout and open the
 printed loopback URL. See the [desk guide](docs/LOCAL_WEB.md) for profile setup.

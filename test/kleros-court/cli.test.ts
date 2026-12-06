@@ -62,6 +62,7 @@ describe('installed Honey command', () => {
     expect(output.ok, JSON.stringify(output.error)).toBe(true);
     expect(output.data.block).toMatchObject({ blockNumber: '450', blockHash: recording.json().blockHash });
     if (method) expect(output.data.preview).toMatchObject({ from: request.from, value: '0', decoded: { method },
+      walletCheck: { function: method, selector: output.data.preview.data.slice(0, 10), value: '0' },
       simulation: { status: 'not-run' }, policy: { checks: expect.arrayContaining([{ name: 'abi-lock', status: 'fail', detail: expect.any(String) }]) } });
     else expect(output.data.preview).toBeUndefined();
     if (command === 'my-votes') expect(output.data.seats.map((seat: { voteId: string }) => seat.voteId)).toEqual(['0', '2']);
@@ -79,7 +80,10 @@ describe('installed Honey command', () => {
     expect(captured.data.blockHash).toBe(full.blockHash);
     writeFileSync(path, JSON.stringify(captured));
     const result = bin(['disputes', 'resolve', '--snapshot', path], keeper);
-    expect(result).toEqual(delivered().run('resolve', keeper));
+    const expected = delivered().run('resolve', keeper);
+    const { walletCheck, ...preview } = result.data.preview;
+    expect(walletCheck).toMatchObject({ contract: 'Agreement', target: agreement, function: 'resolve' });
+    expect({ ...result, data: { ...result.data, preview } }).toEqual(expected);
   });
 
   it('rejects missing or retired saved bindings even when the current setting points to the expected adapter', () => {

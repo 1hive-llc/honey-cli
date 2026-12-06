@@ -1,15 +1,16 @@
-import { createWalletClient, defineChain, type Transport } from 'viem';
+import { createPublicClient, createWalletClient, defineChain, type Transport } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { gnosis } from 'viem/chains';
 import { createViemChainClient as createReadClient, type ChainClient as ReadClient } from '@1hive/honey-sdk/onehive/clients/chain';
 import { rpcTransport } from '@1hive/honey-sdk/onehive/clients/rpc-url';
-import type { ChainId, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
+import type { ChainId, HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 import { rpcUrlFromEnv } from './rpc-url.js';
 
 export { rpcUrlFromEnv } from './rpc-url.js';
 export { hasCode, type ContractReadRequest, type ContractSimulationRequest } from '@1hive/honey-sdk/onehive/clients/chain';
 
 export type ChainClient = ReadClient & {
+  getPendingNonce?(address: HexAddress): Promise<number>;
   sendTransaction?(tx: TxPreview, privateKey: HexData): Promise<HexData>;
 };
 
@@ -53,8 +54,10 @@ export type CreateViemChainClientOptions = {
 export function createViemChainClient(options: CreateViemChainClientOptions): ChainClient {
   const rpcUrl = options.rpcUrl ?? rpcUrlFromEnv(options.chainId);
   const transport = options.transport ?? rpcTransport(options.chainId, rpcUrl);
+  const publicClient = createPublicClient({ transport });
   return {
     ...createReadClient({ chainId: options.chainId, rpcUrl, transport }),
+    getPendingNonce: address => publicClient.getTransactionCount({ address, blockTag: 'pending' }),
     async sendTransaction(tx, privateKey) {
       const account = privateKeyToAccount(privateKey);
       const wallet = createWalletClient({ account, chain: chainConfig(options.chainId), transport });

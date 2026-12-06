@@ -3,6 +3,7 @@ import { fail } from '@1hive/honey-sdk/onehive/schemas';
 import { commands } from '@1hive/honey-sdk/kleros-court/commands';
 import { courtGroups, courtHelp, isCourtRoute, snapshotGroup } from './routes.js';
 import { memberCopy } from '../member-copy.js';
+import { walletCheckLines, withWalletCheck, type WalletPreview } from '../onehive/wallet-check.js';
 import { runCourtCommand } from '@1hive/honey-sdk/kleros-court/run';
 
 type CourtIO = { stdin?: string; stdout?: Pick<NodeJS.WriteStream, 'write'> };
@@ -19,6 +20,7 @@ export async function runCourtCli(args: string[], io: CourtIO = {}) {
   const command = area === 'disputes' ? 'resolve' : rest.shift();
   const json = rest.includes('--json');
   const options = rest.filter(a => a !== '--json');
+  let walletPreview: WalletPreview | undefined;
   async function run() {
     if (!isCourtRoute(args)) return fail('court_usage', 'Unknown court command. See --help.');
     if (area !== 'disputes' && group && !capture) {
@@ -43,13 +45,25 @@ export async function runCourtCli(args: string[], io: CourtIO = {}) {
       }
       const saved = JSON.parse(readFileSync(value, 'utf8'));
       // Accept the capture command's JSON envelope as well as a plain recording.
-      return runCourtCommand(input, saved?.ok === true ? saved.data : saved);
+      const result = runCourtCommand(input, saved?.ok === true ? saved.data : saved);
+      if (result.data && 'preview' in result.data) {
+        // The recording already verifies that the staking token has 18 decimals.
+        const preview = result.data.preview;
+        const amount = 'amountRaw' in result.data ? { amountWei: result.data.amountRaw } : {};
+        walletPreview = await withWalletCheck({
+          ...preview,
+          decoded: { ...preview.decoded, args: { ...preview.decoded.args, ...amount } }
+        }, { decimals: 18, symbol: 'HNY' });
+        return { ...result, data: { ...result.data, preview: { ...preview, walletCheck: walletPreview.walletCheck } } };
+      }
+      return result;
     } catch {
       return fail('court_input', 'Unable to read request or recording JSON.');
     }
   }
   const result = await run();
   const output = JSON.stringify(result, null, json ? undefined : 2);
-  stdout.write((json ? output : memberCopy(output)) + '\n');
+  const summary = !json && walletPreview ? `\n${walletCheckLines(walletPreview).join('\n')}` : '';
+  stdout.write((json ? output : memberCopy(output + summary)) + '\n');
   return result.ok ? 0 : 1;
 }
