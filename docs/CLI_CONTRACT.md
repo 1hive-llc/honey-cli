@@ -58,6 +58,12 @@ A transaction preview exposed through `--json` must include:
 
 Callers must treat embedded simulation/policy checks as display metadata. `honey submit` and signer paths recompute preflight from exact transaction fields.
 
+
+The CLI adds `walletCheck` to transaction previews and to previews attached to
+simulation errors. It includes the network, chain ID, full target, contract,
+function selector, native value, token amount and spender where applicable, and
+`chatSummary` for asking the person to review the transaction before wallet handoff.
+
 ## Warning model
 
 - `warnings: string[]` remains for human compatibility.
@@ -69,7 +75,10 @@ Callers must treat embedded simulation/policy checks as display metadata. `honey
 - `honey token ...` — token metadata, balances, quotes, approvals, swaps.
 - `honey proposals ...` — Conviction/funding proposal reads, forecasts, and previews.
 - `honey decisions ...` — Decision/Disputable Voting reads and previews.
-- `honey disputes ...` — Agreement/Celeste challenge, evidence, settlement, dispute, close flows.
+- `honey disputes ...` — Agreement and Disputes challenge, evidence, settlement, dispute and close flows.
+- `honey disputes collateral --from ACCOUNT [--app conviction|decision] [--chain ID] [--manifest PATH] [--prepare]` — Read the Agreement collateral plan. With `--prepare --json`, `data.previews` contains the ordered unsigned transactions. Submit each entry only after the previous one confirms.
+- `honey walletconnect disconnect [--topic TOPIC]` — Disconnect one saved wallet session by topic, or disconnect all saved sessions when the topic is omitted.
+- Before each wallet request the CLI pings the saved session. If the wallet does not answer within 15 seconds the request stops with `walletconnect_unreachable` and the pairing is kept; open the wallet app and try again. A session the relay reports as gone is removed and the request stops with `walletconnect_disconnected`.
 - `honey court ...` — court status, heartbeat, staking, keeper, appeal, rewards.
 - `honey keystore ...` — encrypted local keystore metadata/setup.
 - `honey signer ...` — local signer-daemon lifecycle.

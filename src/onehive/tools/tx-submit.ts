@@ -77,8 +77,12 @@ type WalletConnectSession = {
 type WalletConnectClient = {
   connect(params: { requiredNamespaces: Record<string, { chains: string[]; methods: string[]; events: string[] }> }): Promise<{ uri?: string; approval: () => Promise<WalletConnectSession> }>;
   request<T = unknown>(params: { topic: string; chainId: string; request: { method: string; params: unknown[] } }): Promise<T>;
+  ping?(params: { topic: string }): Promise<void>;
+  disconnect?(params: { topic: string; reason: typeof disconnectedReason }): Promise<void>;
+  on?(event: 'session_delete', listener: (event: { topic: string }) => void): void;
+  off?(event: 'session_delete', listener: (event: { topic: string }) => void): void;
   find?(params: { requiredNamespaces: Record<string, { chains: string[]; methods: string[]; events: string[] }> }): WalletConnectSession[];
-  session?: { values?: WalletConnectSession[]; get?: (topic: string) => WalletConnectSession };
+  session?: { values?: WalletConnectSession[]; get?: (topic: string) => WalletConnectSession; delete?: (topic: string, reason: typeof disconnectedReason) => Promise<void> };
   core?: { relayer?: { transportClose?: () => Promise<void> } };
 };
 
@@ -86,7 +90,7 @@ type TxDeps = { manifestPath?: string; client?: ChainClient; sharedCheck?: (tx: 
 
 type WalletConnectRequestRecord = {
   id: string;
-  status: 'prepared' | 'request_sent' | 'submitted' | 'rejected' | 'ambiguous' | 'failed';
+  status: 'prepared' | 'request_sent' | 'submitted' | 'rejected' | 'disconnected' | 'ambiguous' | 'failed';
   createdAt: string;
   updatedAt: string;
   tx: ReturnType<typeof redactedTx>;
@@ -268,6 +272,71 @@ function isWalletConnectRejection(error: unknown): boolean {
   if ('code' in error && (error.code === 4001 || error.code === 5000)) return true;
   return 'message' in error && typeof error.message === 'string' &&
     /^user rejected(?: the request)?[.!]?$/i.test(error.message.trim());
+}
+
+const disconnectedReason = { code: 6000, message: 'User disconnected.' };
+const disconnectedMessage = 'The wallet closed the connection without sending anything. Pair again with honey walletconnect pair.';
+const deadSessionMessage = 'The WalletConnect session is no longer live. Pair again with honey walletconnect pair.';
+const unreachableMessage = 'The wallet did not answer. Open the wallet app, then try again. The pairing is kept.';
+const walletConnectTimeoutMessage = 'WalletConnect session timed out.';
+const pingTimeoutMs = 15000;
+
+function isWalletConnectDisconnect(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  return ('code' in error && typeof error.code === 'number' && error.code >= 6000 && error.code < 7000)
+    || ('message' in error && typeof error.message === 'string' && /^user disconnected[.!]?$/i.test(error.message.trim()));
+}
+
+async function withWalletConnectTimeout<T>(operation: Promise<T>, ms = 3000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([operation, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(walletConnectTimeoutMessage)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function removeWalletConnectSession(wc: WalletConnectClient, topic: string, notifyPeer: boolean) {
+  if (notifyPeer && wc.disconnect) {
+    try {
+      await withWalletConnectTimeout(wc.disconnect({ topic, reason: disconnectedReason }));
+    } catch (error) {
+      if (!wc.session?.delete) throw error;
+    }
+  }
+  if (wc.session?.values?.some(session => session.topic === topic) ?? !notifyPeer) {
+    if (!wc.session?.delete) throw new Error('WalletConnect session could not be removed.');
+    await wc.session.delete(topic, disconnectedReason);
+  }
+}
+
+async function requestWalletTransaction(wc: WalletConnectClient, params: Parameters<WalletConnectClient['request']>[0]) {
+  let listener: ((event: { topic: string }) => void) | undefined;
+  const deleted = new Promise<never>((_, reject) => {
+    listener = event => { if (event.topic === params.topic) reject(disconnectedReason); };
+    wc.on?.('session_delete', listener);
+  });
+  try {
+    // Install the listener before publishing the request.
+    return await Promise.race([deleted, Promise.resolve().then(() => wc.request<string>(params))]);
+  } finally {
+    if (listener) wc.off?.('session_delete', listener);
+  }
+}
+
+export async function walletConnectDisconnect(input: { topic?: string } = {}, deps: { walletConnectClient?: WalletConnectClient } = {}) {
+  try {
+    const wc = deps.walletConnectClient ?? await createWalletConnectClient();
+    const topics = walletConnectSessionSummaries(wc).map(session => session.topic)
+      .filter(topic => input.topic === undefined || input.topic === topic);
+    for (const topic of topics) await removeWalletConnectSession(wc, topic, true);
+    const count = topics.length;
+    return ok({ disconnected: topics, humanSummary: count === 0 ? 'No matching WalletConnect sessions.' : `Disconnected ${count} WalletConnect session${count === 1 ? '' : 's'}.` });
+  } catch (error) {
+    return fail('walletconnect_failed', error instanceof Error ? error.message : 'Failed to disconnect WalletConnect sessions.');
+  }
 }
 
 async function createWalletConnectClient(): Promise<WalletConnectClient> {
@@ -516,11 +585,40 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
   const ownsWalletConnectClient = !deps.walletConnectClient;
   let wc: WalletConnectClient | undefined;
   let awaitingWalletResponse = false;
+  let pendingNonce: number | undefined;
+  let nonceClient: ChainClient | undefined;
+  let attemptedTopic: string | undefined;
   try {
     wc = deps.walletConnectClient ?? await createWalletConnectClient();
-    const topicSession = input.walletConnectSessionTopic && wc.session?.get ? wc.session.get(input.walletConnectSessionTopic) : undefined;
+    let topicSession: WalletConnectSession | undefined;
+    if (input.walletConnectSessionTopic) {
+      try {
+        topicSession = wc.session?.get?.(input.walletConnectSessionTopic)
+          ?? wc.session?.values?.find(session => session.topic === input.walletConnectSessionTopic);
+      } catch {
+        // The WalletConnect store throws when a topic is missing.
+      }
+    }
+    if (input.walletConnectSessionTopic && !topicSession) {
+      return fail('walletconnect_disconnected', deadSessionMessage, undefined, false);
+    }
     const session = topicSession && sessionSupportsTx(topicSession, tx) ? topicSession : findWalletConnectSession(wc, tx);
     if (session) {
+      try {
+        if (!wc.ping) throw new Error('WalletConnect ping is unavailable.');
+        await withWalletConnectTimeout(wc.ping({ topic: session.topic }), pingTimeoutMs);
+      } catch (error) {
+        // A wallet app in the background may not answer; keep the pairing so it needn't be scanned again.
+        if (error instanceof Error && error.message === walletConnectTimeoutMessage) {
+          return fail('walletconnect_unreachable', unreachableMessage, undefined, false);
+        }
+        await removeWalletConnectSession(wc, session.topic, false);
+        return fail('walletconnect_disconnected', deadSessionMessage, undefined, false);
+      }
+      attemptedTopic = session.topic;
+      nonceClient = deps.client ?? createChainClientFromEnv(tx.chainId);
+      pendingNonce = await nonceClient.getPendingNonce?.(tx.from!);
+      if (pendingNonce === undefined || !Number.isSafeInteger(pendingNonce) || pendingNonce < 0) throw new Error('Could not read the account’s pending nonce before sending to the wallet.');
       const request = {
         from: tx.from,
         to: tx.to,
@@ -530,7 +628,7 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
       };
       await writeWalletConnectRequest({ id: requestId, status: 'request_sent', createdAt: now.toISOString(), updatedAt: now.toISOString(), tx: redactedTx(tx), request, topic: session.topic }, deps.walletConnectRequestDir);
       awaitingWalletResponse = true;
-      const txHash = await wc.request<string>({ topic: session.topic, chainId: caip2(tx.chainId), request: { method: 'eth_sendTransaction', params: [request] } });
+      const txHash = await requestWalletTransaction(wc, { topic: session.topic, chainId: caip2(tx.chainId), request: { method: 'eth_sendTransaction', params: [request] } });
       awaitingWalletResponse = false;
       const recordPath = await updateWalletConnectRequest(requestId, { status: 'submitted', txHash, topic: session.topic }, deps.walletConnectRequestDir);
       const auditLogPath = await appendAudit({ ...auditBase, status: 'submitted', mode: 'walletconnect', txHash, walletConnectSessionTopic: session.topic, walletConnectRequestId: requestId, walletConnectRequestPath: recordPath, handoff: { ...handoff, data: `[${tx.data.length} chars]` } }, deps.auditLogPath);
@@ -561,7 +659,21 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
     };
     await closeWalletConnectClient(wc, ownsWalletConnectClient);
   } catch (error) {
-    if (awaitingWalletResponse && isWalletConnectRejection(error)) {
+    if (awaitingWalletResponse && wc && attemptedTopic && (isWalletConnectDisconnect(error) || wc.session?.values?.every(session => session.topic !== attemptedTopic))) {
+      let unchanged = false;
+      try {
+        await removeWalletConnectSession(wc, attemptedTopic, false);
+        const after = await nonceClient?.getPendingNonce?.(tx.from!);
+        unchanged = pendingNonce !== undefined && pendingNonce === after;
+      } catch {
+        // Missing session-removal or nonce evidence leaves the request ambiguous.
+      }
+      if (unchanged) {
+        const recordPath = await updateWalletConnectRequest(requestId, { status: 'disconnected', error: disconnectedMessage }, deps.walletConnectRequestDir);
+        const auditLogPath = await appendAudit({ ...auditBase, status: 'disconnected', reason: 'walletconnect_disconnected', walletConnectRequestId: requestId, walletConnectRequestPath: recordPath }, deps.auditLogPath);
+        return fail('walletconnect_disconnected', disconnectedMessage, { auditLogPath, walletConnectRequestId: requestId, recordPath }, false);
+      }
+    } else if (awaitingWalletResponse && isWalletConnectRejection(error)) {
       const message = 'The wallet rejected the request. Nothing was sent.';
       const recordPath = await updateWalletConnectRequest(requestId, { status: 'rejected', error: message }, deps.walletConnectRequestDir);
       const auditLogPath = await appendAudit({ ...auditBase, status: 'rejected', reason: 'walletconnect_rejected', walletConnectRequestId: requestId, walletConnectRequestPath: recordPath }, deps.auditLogPath);
@@ -569,7 +681,7 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
       return fail('walletconnect_rejected', message, { auditLogPath, walletConnectRequestId: requestId, recordPath }, false);
     }
     const existingAfterError = await readWalletConnectRequest(requestId, deps.walletConnectRequestDir);
-    const postRequestFailure = existingAfterError?.status === 'request_sent';
+    const postRequestFailure = existingAfterError?.status === 'request_sent' || existingAfterError?.status === 'ambiguous';
     const recordPath = await updateWalletConnectRequest(requestId, { status: postRequestFailure ? 'ambiguous' : 'failed', error: error instanceof Error ? error.message : 'Failed to create WalletConnect handoff.' }, deps.walletConnectRequestDir);
     const auditLogPath = await appendAudit({ ...auditBase, status: 'rejected', reason: postRequestFailure ? 'walletconnect_ambiguous' : 'walletconnect_failed', walletConnectRequestId: requestId, walletConnectRequestPath: recordPath }, deps.auditLogPath);
     await closeWalletConnectClient(wc, ownsWalletConnectClient);
@@ -658,6 +770,13 @@ export const walletConnectSessionsTool: ToolDefinition<Record<string, never>, Wa
   description: 'List persistent WalletConnect sessions available for Honey transaction handoff.',
   inputSchema: { type: 'object', additionalProperties: false, properties: {} },
   handler: () => walletConnectSessions()
+};
+
+export const walletConnectDisconnectTool = {
+  name: 'onehive_walletconnect_disconnect',
+  description: 'Disconnect WalletConnect sessions. Supply a topic to disconnect one session.',
+  inputSchema: { type: 'object', additionalProperties: false, properties: { topic: { type: 'string' } } },
+  handler: (input: { topic?: string }) => walletConnectDisconnect(input)
 };
 
 export const walletConnectPairTool: ToolDefinition<WalletConnectPairInput, WalletConnectPairOutput> = {

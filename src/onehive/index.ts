@@ -27,3 +27,5 @@ export {
   type TxSubmitInput,
   type TxSubmitOutput
 } from './tools/tx-submit.js';
+
+export { readAgreementCollateral } from './tools/agreement-collateral.js';

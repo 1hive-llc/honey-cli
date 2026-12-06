@@ -37,6 +37,7 @@ async function manifestPath() {
 
 function mockChain() {
   const read = vi.fn(async (request: chain.ContractReadRequest): Promise<unknown> => {
+    if (request.functionName === 'symbol' && request.address === honey) return 'HNY';
     if (request.functionName === 'decimals' && request.address === honey) return 18;
     throw new Error('Unexpected fixture read.');
   });
@@ -224,4 +225,59 @@ it('uses the local-fork manifest chain when no chain flag is given', async () =>
   expect(code).toBe(0);
   expect(chain.createChainClientFromEnv).toHaveBeenCalledWith(31337);
   expect(result.data).toMatchObject({ chainId: 31337, deployment: 'local-fork', to: conviction });
+});
+
+it.each(['STAKING_NOT_ENOUGH_BALANCE', 'STAKING_NOT_ENOUGH_LOCK_ALLOWANCE', 'AGR_LOCK_ALLOWANCE_TOO_LOW'])(
+  'guides a reverted proposal with %s to the exact collateral command', async (revertReason) => {
+    const client = mockChain();
+    client.simulateContract.mockResolvedValue({ status: 'revert', revertReason });
+    const path = await manifestPath();
+    const { code, result } = await cli([...proposal, '--manifest', path]);
+    expect(code).toBe(1);
+    expect(result.error).toMatchObject({
+      code: 'simulation_reverted',
+      message: `This account needs Agreement collateral before acting.\nhoney disputes collateral --from ${account} --app conviction --chain 100 --manifest '${path}'`,
+      details: {
+        deployment: 'test-dao',
+        policy: { checks: expect.arrayContaining([{ name: 'allowlisted-target', status: 'pass', detail: 'Target is allowlisted.' }]) },
+        walletCheck: { function: 'addSignalingProposal', chainId: 100 }
+      }
+    });
+  }
+);
+
+it('labels a generic reverted preview with its deployment and allowlist result', async () => {
+  mockChain().simulateContract.mockResolvedValue({ status: 'revert', revertReason: 'Fixture revert.' });
+  const { result } = await cli([...proposal, '--manifest', await manifestPath()]);
+  expect(result.error.details).toMatchObject({
+    deployment: 'test-dao',
+    simulation: { status: 'revert', revertReason: 'Fixture revert.' },
+    policy: { checks: expect.arrayContaining([{ name: 'allowlisted-target', status: 'pass', detail: 'Target is allowlisted.' }]) }
+  });
+});
+
+it('renders the exact approval wallet check and chat summary', async () => {
+  mockChain();
+  const args = ['token', 'approve', '--token', honey, '--spender', agreement, '--amount', '1.25', '--manifest', await manifestPath()];
+  const { result } = await cli(args);
+  const chatSummary = `Approve token spending. Please approve before I send the request to your wallet. Gnosis (chain 100), ERC20 address ending 5555, approve (0x095ea7b3), value 0 xDAI. Token amount 1.25 HNY. Spender ${agreement}. Your wallet should show the same address and code. Reject the request if they differ.`;
+  expect(result.data.walletCheck).toEqual({
+    network: 'Gnosis', chainId: 100, target: honey, contract: 'ERC20', function: 'approve',
+    selector: '0x095ea7b3', value: '0', currency: 'xDAI', tokenAmount: '1.25', tokenSymbol: 'HNY', spender: agreement, chatSummary
+  });
+  let output = '';
+  expect(await runHoneyCli([...args, '--from', account], { stdout: { write(text: string) { output += text; return true; } } })).toBe(0);
+  const block = `Wallet cross-check\n  Gnosis (chain 100)\n  ERC20 ${honey}\n  approve 0x095ea7b3\n  Value 0 xDAI\n  Amount 1.25 HNY\n  Spender ${agreement}\n${chatSummary}\n`;
+  expect(output.slice(output.indexOf('Wallet cross-check'))).toBe(block);
+});
+
+it('returns the exact governance approval message for chat', async () => {
+  mockChain();
+  const { result } = await cli([...proposal, '--manifest', await manifestPath()]);
+  const chatSummary = 'Create a signaling proposal titled "Fixture proposal". Please approve before I send the request to your wallet. Gnosis (chain 100), ConvictionVoting address ending 2222, addSignalingProposal (0xcbdda5e1), value 0 xDAI. Your wallet should show the same address and code. Reject the request if they differ.';
+  expect(result.data.walletCheck).toEqual({
+    network: 'Gnosis', chainId: 100, target: conviction, contract: 'ConvictionVoting',
+    function: 'addSignalingProposal', selector: '0xcbdda5e1', value: '0', currency: 'xDAI',
+    chatSummary
+  });
 });

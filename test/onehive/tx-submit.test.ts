@@ -9,7 +9,7 @@ import type { ChainClient } from '../../src/onehive/clients/chain.js';
 import { buildTxPreview } from '../../src/onehive/clients/tx.js';
 import { createEncryptedKeystore } from '../../src/onehive/keystore.js';
 import { preflightSubmitPreview } from '../../src/onehive/tools/tx-preflight.js';
-import { simulateTxPreview, submitTxPreview } from '../../src/onehive/tools/tx-submit.js';
+import { simulateTxPreview, submitTxPreview, walletConnectDisconnect, walletConnectDisconnectTool } from '../../src/onehive/tools/tx-submit.js';
 import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
 import { runHoneyCli } from '../../src/honey-cli.js';
@@ -52,6 +52,7 @@ function fakeClient(options: FakeOptions = {}): ChainClient {
   return {
     chainId: 31337,
     rpcUrl: 'mock://gnosis',
+    async getPendingNonce() { return 7; },
     async getChainId() { return options.chainId ?? 31337; },
     async getBytecode() { return options.bytecode === undefined ? '0x60016000' as HexData : options.bytecode; },
     async readContract<T = unknown>() { throw new Error('not used'); },
@@ -250,8 +251,9 @@ describe('transaction simulation and handoff', () => {
     const requests: unknown[] = [];
     const result = await submitTxPreview({tx:preview, confirmationPhrase:preview.policy.confirmationPhrase!, signerMode:'walletconnect'}, {
       auditLogPath:await auditPath(), walletConnectRequestDir:await temporaryFixtureDirectory('honey-wc-test-dao-'),
-      sharedCheck:async()=>({...checked,deployment:'test-dao'}), receiptCheck:deps.receiptCheck,
+      ...deps, sharedCheck:async()=>({...checked,deployment:'test-dao'}),
       walletConnectClient:{
+        ping: async () => {},
         find:()=>[{topic:'synthetic',namespaces:{eip155:{accounts:[`eip155:100:${from}`],methods:['eth_sendTransaction'],chains:['eip155:100'],events:[]}}}],
         connect:async()=>{throw Error('unexpected pairing');},
         request:async <T = unknown>(request: {topic:string;chainId:string;request:{method:string;params:unknown[]}})=>{requests.push(request); return `0x${'b'.repeat(64)}` as T;}
@@ -269,6 +271,7 @@ describe('transaction simulation and handoff', () => {
       auditLogPath: path,
       ...depsFor(fakeClient()),
       walletConnectClient: {
+        ping: async () => {},
         find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
         connect: async () => { throw new Error('connect should not be called with an approved session'); },
         request: async <T = unknown>({ request }: { topic: string; chainId: string; request: { method: string; params: unknown[] } }) => {
@@ -302,6 +305,7 @@ describe('transaction simulation and handoff', () => {
       auditLogPath: path,
       walletConnectRequestDir: dir,
       walletConnectClient: {
+        ping: async () => {},
         find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'] } } }],
         connect: async () => { throw new Error('unexpected pairing'); },
         request
@@ -352,6 +356,7 @@ describe('transaction simulation and handoff', () => {
       walletConnectRequestDir: dir,
       ...depsFor(fakeClient()),
       walletConnectClient: {
+        ping: async () => {},
         find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
         connect: async () => { throw new Error('connect should not be called'); },
         request: async () => { throw new Error('WalletConnect request timed out'); }
@@ -370,6 +375,7 @@ describe('transaction simulation and handoff', () => {
       walletConnectRequestDir: dir,
       ...depsFor(fakeClient()),
       walletConnectClient: {
+        ping: async () => {},
         find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
         connect: async () => { throw new Error('connect should not be called'); },
         request: async <T = unknown>() => '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' as T
@@ -493,5 +499,140 @@ describe('transaction simulation and handoff', () => {
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('keystore_failed');
+  });
+});
+
+const walletSession = (topic: string) => ({
+  topic, namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'] } }
+});
+
+function walletStore(...topics: string[]) {
+  const sessions = topics.map(walletSession);
+  const remove = vi.fn(async (topic: string) => {
+    const index = sessions.findIndex(session => session.topic === topic);
+    if (index !== -1) sessions.splice(index, 1);
+  });
+  const listeners = new Set<(event: { topic: string }) => void>();
+  return {
+    connect: unusedWalletConnectClient.connect,
+    request: vi.fn(unusedWalletConnectClient.request),
+    ping: vi.fn(async (_params: { topic: string }) => {}),
+    disconnect: vi.fn(async ({ topic }: { topic: string }) => remove(topic)),
+    session: { values: sessions, delete: remove },
+    on: (_event: string, listener: (event: { topic: string }) => void) => { listeners.add(listener); },
+    off: (_event: string, listener: (event: { topic: string }) => void) => { listeners.delete(listener); },
+    listeners,
+    emitDelete: (topic: string) => { for (const listener of listeners) listener({ topic }); }
+  };
+}
+
+describe('WalletConnect session loss', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it.each(['message', 'code', 'event', 'changed', 'unavailable'])('handles a disconnect by %s when the request is pending', async (kind) => {
+    const wc = walletStore('topic-1', 'other');
+    const getPendingNonce = vi.fn().mockResolvedValueOnce(7);
+    if (kind === 'unavailable') getPendingNonce.mockRejectedValueOnce(new Error('Fixture nonce read failed.'));
+    else getPendingNonce.mockResolvedValueOnce(kind === 'changed' ? 8 : 7);
+    wc.request.mockImplementation(async () => {
+      expect(getPendingNonce).toHaveBeenCalledTimes(1);
+      if (kind === 'event') {
+        wc.emitDelete('other');
+        wc.emitDelete('topic-1');
+        return new Promise<never>(() => {});
+      }
+      if (kind === 'code') throw { code: 6000 };
+      throw new Error('User disconnected.');
+    });
+    const dir = await temporaryFixtureDirectory('wc-disconnected-');
+    const preview = tx();
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      ...depsFor({ ...fakeClient(), getPendingNonce }), auditLogPath: join(dir, 'audit.log'),
+      walletConnectRequestDir: join(dir, 'requests'), walletConnectClient: wc
+    });
+    const ambiguous = kind === 'changed' || kind === 'unavailable';
+    const message = ambiguous
+      ? 'WalletConnect request was sent but no tx hash was recorded. Treating status as ambiguous; check the wallet or chain before retrying.'
+      : 'The wallet closed the connection without sending anything. Pair again with honey walletconnect pair.';
+    expect(result.error).toMatchObject({ code: ambiguous ? 'walletconnect_request_ambiguous' : 'walletconnect_disconnected', message });
+    expect(getPendingNonce.mock.calls).toEqual([[from], [from]]);
+    expect(wc.ping).toHaveBeenCalledWith({ topic: 'topic-1' });
+    expect(wc.session.values.map(session => session.topic)).toEqual(['other']);
+    expect(wc.listeners.size).toBe(0);
+    const [file] = await readdir(join(dir, 'requests'));
+    expect(JSON.parse(await readFile(join(dir, 'requests', file!), 'utf8'))).toMatchObject({
+      status: ambiguous ? 'ambiguous' : 'disconnected', topic: 'topic-1',
+      ...(ambiguous ? {} : { error: message })
+    });
+  });
+
+  it('keeps the pairing when the wallet does not answer a ping', async () => {
+    const wc = walletStore('topic-1');
+    const dir = await temporaryFixtureDirectory('wc-dead-');
+    const preview = tx();
+    const getPendingNonce = vi.fn();
+    wc.ping.mockImplementation(() => new Promise<void>(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const submit = submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      ...depsFor({ ...fakeClient(), getPendingNonce }), auditLogPath: join(dir, 'audit.log'),
+      walletConnectRequestDir: join(dir, 'requests'), walletConnectClient: wc
+    });
+    await vi.waitFor(() => expect(wc.ping).toHaveBeenCalledWith({ topic: 'topic-1' }));
+    await vi.advanceTimersByTimeAsync(15000);
+    expect((await submit).error).toMatchObject({
+      code: 'walletconnect_unreachable', message: 'The wallet did not answer. Open the wallet app, then try again. The pairing is kept.'
+    });
+    expect(wc.request).not.toHaveBeenCalled();
+    expect(getPendingNonce).not.toHaveBeenCalled();
+    expect(wc.session.values.map(session => session.topic)).toEqual(['topic-1']);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('removes a session whose ping fails before sending', async () => {
+    const wc = walletStore('topic-1');
+    const dir = await temporaryFixtureDirectory('wc-dead-');
+    const preview = tx();
+    const getPendingNonce = vi.fn();
+    wc.ping.mockRejectedValue(new Error('Fixture session topic is missing.'));
+    const submit = submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      ...depsFor({ ...fakeClient(), getPendingNonce }), auditLogPath: join(dir, 'audit.log'),
+      walletConnectRequestDir: join(dir, 'requests'), walletConnectClient: wc
+    });
+    await vi.waitFor(() => expect(wc.ping).toHaveBeenCalledWith({ topic: 'topic-1' }));
+    expect((await submit).error).toMatchObject({
+      code: 'walletconnect_disconnected', message: 'The WalletConnect session is no longer live. Pair again with honey walletconnect pair.'
+    });
+    expect(wc.request).not.toHaveBeenCalled();
+    expect(getPendingNonce).not.toHaveBeenCalled();
+    expect(wc.session.values).toEqual([]);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('disconnects one topic or all sessions through the CLI', async () => {
+    const wc = walletStore('topic-1', 'topic-2');
+    vi.spyOn(walletConnectDisconnectTool, 'handler').mockImplementation(input => walletConnectDisconnect(input, { walletConnectClient: wc }));
+    const command = async (...args: string[]) => {
+      let output = '';
+      const code = await runHoneyCli(['walletconnect', 'disconnect', ...args], { stdout: { write(text: string) { output += text; return true; } } });
+      return { code, output };
+    };
+    const disconnected = { code: 0, output: 'OK onehive_walletconnect_disconnect\nDisconnected 1 WalletConnect session.\n' };
+    const invalid = await command('--topc', 'topic-2', '--json');
+    expect(invalid.code).toBe(1);
+    expect(JSON.parse(invalid.output).error).toMatchObject({ code: 'invalid_arguments', message: 'Use walletconnect disconnect [--topic TOPIC].' });
+    expect(wc.disconnect).not.toHaveBeenCalled();
+    expect(await command('--topic', 'topic-2')).toEqual(disconnected);
+    expect(wc.session.values.map(session => session.topic)).toEqual(['topic-1']);
+    wc.disconnect.mockRejectedValueOnce(new Error('Fixture peer is offline.'));
+    expect(await command()).toEqual(disconnected);
+    expect(wc.session.values).toEqual([]);
+    expect(await command()).toEqual({ code: 0, output: 'OK onehive_walletconnect_disconnect\nNo matching WalletConnect sessions.\n' });
+    expect(wc.disconnect.mock.calls).toEqual([
+      [{ topic: 'topic-2', reason: { code: 6000, message: 'User disconnected.' } }],
+      [{ topic: 'topic-1', reason: { code: 6000, message: 'User disconnected.' } }]
+    ]);
   });
 });

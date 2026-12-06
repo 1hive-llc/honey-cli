@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
-import { createPublicClient, getAddress, http, type Hex } from 'viem';
+import { createPublicClient, getAddress, http, decodeFunctionData, type Hex } from 'viem';
 import { bindLocalForkDeployment } from '@1hive/honey-sdk/deployments';
 import { forkReader, parseManifest, validateFork } from '@1hive/honey-sdk/manifest';
 import { testDaoReader, verifyTestDaoManifest, parseTestDaoManifest } from '@1hive/honey-sdk/test-dao-manifest';
 import { checkMinedPreview, checkPreview } from '@1hive/honey-sdk/onehive/shared-policy';
 import { validateRpcUrl } from '@1hive/honey-sdk/onehive/clients/rpc-url';
-import type { CheckedTransaction } from '@1hive/honey-sdk/check-transaction';
+import { checkTransaction, type CheckedTransaction } from '@1hive/honey-sdk/check-transaction';
+import { checkReader } from '@1hive/honey-sdk/check-reader';
+import { approveAndCallAbi } from './wallet-check.js';
 import type { TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 import { rpcUrlFromEnv } from './clients/rpc-url.js';
 
@@ -80,7 +82,20 @@ export async function loadDeploymentBinding(path: string, chainId: number) {
 }
 
 export async function checkCliPreview(tx: TxPreview, path: string) {
-  return checkPreview(tx, await loadDeploymentBinding(path, tx.chainId));
+  const binding = await loadDeploymentBinding(path, tx.chainId);
+  if (tx.decoded.method !== 'approveAndCall') return checkPreview(tx, binding);
+  // The pinned SDK checks this intent but its CLI decoder does not yet recognize approveAndCall.
+  const { client, deployment } = binding;
+  if (!tx.from || tx.chainId !== deployment.chainId) throw new Error('Preview sender or chain does not match the deployment.');
+  const { args } = decodeFunctionData({ abi: approveAndCallAbi, data: tx.data });
+  const checked = await checkTransaction({
+    intent: { kind: 'agreement.approveAndStake', amount: String(args[1]) },
+    fundingIntent: tx.fundingIntent, from: getAddress(tx.from), deployment, gasCap: 3_000_000n,
+    reader: checkReader(client, deployment)
+  });
+  if (checked.to.toLowerCase() !== tx.to.toLowerCase() || checked.data.toLowerCase() !== tx.data.toLowerCase() || checked.value !== tx.value)
+    throw new Error('Preview target, calldata or value does not match the intent.');
+  return { ...checked, presentation: '' };
 }
 
 export async function checkCliReceipt(hash: `0x${string}`, checked: CheckedTransaction, path: string) {

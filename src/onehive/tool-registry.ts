@@ -30,7 +30,7 @@ import {
   oracleUpdateCourtFeesTxTool,
   oracleUpdatePriceTxTool
 } from './tools/oracle.js';
-import { txSimulateTool, txSubmitTool, walletConnectPairTool, walletConnectSessionsTool } from './tools/tx-submit.js';
+import { txSimulateTool, txSubmitTool, walletConnectDisconnectTool, walletConnectPairTool, walletConnectSessionsTool } from './tools/tx-submit.js';
 import {
   courtActivateTxTool,
   courtAppealTxTool,
@@ -101,6 +101,7 @@ export const oneHiveTools: ToolDefinition<unknown, unknown>[] = [
   txSimulateTool,
   walletConnectSessionsTool,
   walletConnectPairTool,
+  walletConnectDisconnectTool,
   txSubmitTool
 ];
 

@@ -9,6 +9,7 @@ import {
   ONEHIVE,
   addressFromEnv,
   readCurrentAgreementSetting,
+  readAgreementCollateral,
   isAllowlistedWriteTarget,
   buildKeystorePolicyPreset,
   withConfirmationPhrase,
@@ -27,6 +28,7 @@ import {
   type OneHiveToolResult
 } from './onehive/index.js';
 
+import { withWalletCheck, walletCheckLines, type WalletPreview } from './onehive/wallet-check.js';
 import { memberCopy } from './member-copy.js';
 import { courtHelp, isCourtRoute } from './kleros-court/routes.js';
 
@@ -216,8 +218,17 @@ const areaDispatchers: Record<string, AreaDispatcher> = {
       }
     };
   },
-  walletconnect: ({ action, flags }) => {
+  walletconnect: ({ action, subject, flags }) => {
     if (action === 'sessions' || action === 'list' || action === 'status') return { toolName: 'onehive_walletconnect_sessions', input: {} };
+    if (action === 'disconnect') {
+      const topic = flagString(flags, 'topic');
+      const validFlags = ['topic', 'json', 'preview'];
+      if (subject !== undefined || Object.keys(flags).some(name => !validFlags.includes(name)) ||
+          (flags.topic !== undefined && (typeof flags.topic !== 'string' || !topic?.trim()))) {
+        throw new CliUsageError('Use walletconnect disconnect [--topic TOPIC].');
+      }
+      return { toolName: 'onehive_walletconnect_disconnect', input: { topic } };
+    }
     if (action === 'pair') return { toolName: 'onehive_walletconnect_pair', input: { waitForApproval: flagBool(flags, 'wait') || flagBool(flags, 'waitForApproval') } };
     return undefined;
   }
@@ -315,6 +326,21 @@ export function buildDispatch(args: string[], io: CliIO = {}): Dispatch {
   if (area === 'activity' && action === 'retrieve') return {toolName:'onehive_agreement_retrieveTx',input:withCommon({amountHny:flagString(flags,'amount')},flags)};
 
   if (area === 'disputes') {
+    if (action === 'collateral') {
+      const options = ['from', 'app', 'chain', 'chainId', 'manifest', 'prepare', 'json', 'preview'];
+      const from = flagString(flags, 'from');
+      const app = flagString(flags, 'app') ?? 'conviction';
+      const chain = flagNumber(flags, 'chain') ?? flagNumber(flags, 'chainId');
+      if (!from || subject !== undefined || Object.keys(flags).some(name => !options.includes(name)) ||
+          (flags.app !== undefined && !flagString(flags, 'app')) || !['conviction', 'decision'].includes(app) ||
+          ((flags.chain !== undefined || flags.chainId !== undefined) && ![100, 10200, 31337].includes(chain ?? 0)) ||
+          (flags.chain !== undefined && flags.chainId !== undefined) ||
+          (flags.manifest !== undefined && !flagString(flags, 'manifest')) ||
+          (flags.prepare !== undefined && !flagBool(flags, 'prepare'))) {
+        throw new CliUsageError('Use disputes collateral --from ACCOUNT [--app conviction|decision] [--chain ID] [--manifest PATH] [--prepare].');
+      }
+      return { toolName: 'onehive_agreement_collateral', input: { from, app, chainId: chain, prepare: flagBool(flags, 'prepare') } };
+    }
     if (action === 'status') {
       const options = ['proposal', 'vote', 'adapter', 'agreement', 'chain', 'chainId', 'json', 'preview'];
       if (subject !== undefined || Object.keys(flags).some(name => !options.includes(name)) ||
@@ -413,9 +439,17 @@ function humanSummary(toolName: string, result: OneHiveToolResult<unknown>): str
   if (!result.ok) lines.push(`${result.error?.code ?? 'error'}: ${result.error?.message ?? 'Unknown error.'}`);
   if (result.ok && result.data && typeof result.data === 'object') {
     const data = result.data as Record<string, unknown>;
-    const summary = (data.decoded as { humanSummary?: string } | undefined)?.humanSummary;
-    if (summary) lines.push(summary);
+    const summary = (data.decoded as { humanSummary?: string } | undefined)?.humanSummary ?? data.humanSummary;
+    if (typeof summary === 'string') lines.push(summary);
     else lines.push(stableStringify(result.data));
+    if (data.walletCheck) lines.push(...walletCheckLines(data as WalletPreview));
+    if (Array.isArray(data.previews)) {
+      for (const tx of data.previews as WalletPreview[]) {
+        lines.push(...walletCheckLines(tx), stableStringify(tx));
+      }
+    }
+  } else if (result.error?.details && typeof result.error.details === 'object' && 'walletCheck' in result.error.details) {
+    lines.push(...walletCheckLines(result.error.details as WalletPreview));
   } else if (result.ok && result.data !== undefined) {
     lines.push(String(result.data));
   }
@@ -430,6 +464,27 @@ async function agreementRequired(tx: TxPreview, configuredAgreement: TxPreview['
     : '';
   const manifest = explicitManifest ? '\nInclude the same --manifest PATH when running this command.' : '';
   return fail('simulation_reverted', `This account must accept the current Agreement before acting.${lookup}\n${command}${manifest}`, tx);
+}
+
+function collateralRequired(tx: TxPreview, explicitManifest: string | undefined) {
+  const app = tx.decoded.method === 'newVote' ? 'decision' : 'conviction';
+  const manifest = explicitManifest ? ` --manifest '${explicitManifest.replace(/'/g, "'\\''")}'` : '';
+  return fail('simulation_reverted', `This account needs Agreement collateral before acting.\nhoney disputes collateral --from ${tx.from} --app ${app} --chain ${tx.chainId}${manifest}`, tx);
+}
+
+function collateralRevert(reason: string): boolean {
+  return /STAKING_NOT_ENOUGH_BALANCE|\b(?:AGR|STAKING)_(?=[A-Z_]*LOCK)(?=[A-Z_]*ALLOWANCE)[A-Z_]+\b/i.test(reason);
+}
+
+function labelPreview(tx: TxPreview, manifest: { label: NonNullable<TxPreview['deployment']> } | undefined, addresses: readonly TxPreview['to'][]) {
+  if (manifest) tx.deployment = manifest.label;
+  tx.deployment ??= tx.chainId === 100 ? 'production' : tx.chainId === 10200 ? 'test-dao' : 'local-fork';
+  const allowlisted = isAllowlistedWriteTarget(tx.to, [...addresses]);
+  if (manifest && allowlisted) {
+    tx.policy.checks = tx.policy.checks.filter(check => check.name !== 'allowlisted-target');
+    tx.policy.checks.push({ name: 'allowlisted-target', status: 'pass', detail: 'Target is allowlisted.' });
+  }
+  return Boolean(manifest && allowlisted);
 }
 
 export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<number> {
@@ -456,11 +511,12 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
     }
     const dispatch = buildDispatch(args, io);
     const tool = getOneHiveTool(dispatch.toolName);
-    if (!tool) throw new Error(`Unknown tool ${dispatch.toolName}. Available tools: ${oneHiveTools.map((entry) => entry.name).join(', ')}`);
+    const collateral = dispatch.toolName === 'onehive_agreement_collateral';
+    if (!tool && !collateral) throw new Error(`Unknown tool ${dispatch.toolName}. Available tools: ${oneHiveTools.map((entry) => entry.name).join(', ')}`);
     const manifestFlag = flagString(flags, 'manifest');
     const manifestPath = manifestFlag ?? process.env.HONEY_SIGNER_MANIFEST;
     const requestedChainId = dispatch.input.chainId;
-    const manifest = manifestPath && tool.prepareWithDeployment
+    const manifest = manifestPath && (tool?.prepareWithDeployment || collateral)
       ? await (await import('./onehive/shared-policy.js')).readPreviewDeployment(manifestPath, requestedChainId === undefined ? undefined : Number(requestedChainId))
       : undefined;
     const addresses = manifest && {
@@ -470,7 +526,11 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
       honey: addressFromEnv('ONEHIVE_HNY', manifest.honey)
     };
     let result: OneHiveToolResult<unknown>;
-    if (dispatch.toolName === 'onehive_honey_proposals_list' && positional[0] === 'proposals' && flags.page !== undefined) {
+    if (collateral) {
+      const input = dispatch.input as Parameters<typeof readAgreementCollateral>[0];
+      result = await readAgreementCollateral({ ...input, chainId: manifest ? (manifest.label === 'test-dao' ? 100 : 31337) : input.chainId ?? CHAIN_FLAG_DEFAULT },
+        manifest && manifestPath ? { path: manifestPath, label: manifest.label, addresses: manifest } : undefined);
+    } else if (dispatch.toolName === 'onehive_honey_proposals_list' && positional[0] === 'proposals' && flags.page !== undefined) {
       const page = flagNumber(flags, 'page');
       if (!manifestPath || page === undefined || !Number.isSafeInteger(page) || page < 1 || page > 10_000 ||
           ['dao', 'status', 'statuses', 'type', 'types', 'limit', 'first', 'skip', 'orderBy', 'orderDirection'].some(name => flags[name] !== undefined)) {
@@ -485,27 +545,28 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
     } else if (dispatch.toolName === 'onehive_tx_submit' && manifestPath && flags.manifest !== undefined) {
       result = await submitTxPreview(dispatch.input as Parameters<typeof submitTxPreview>[0], { manifestPath });
     } else {
-      result = manifest && addresses && tool.prepareWithDeployment
+      result = manifest && addresses && tool?.prepareWithDeployment
         ? await tool.prepareWithDeployment({ ...dispatch.input, chainId: manifest.chainId }, addresses)
-        : await tool.handler(dispatch.input);
+        : await tool!.handler(dispatch.input);
     }
     if (result.error?.code === 'simulation_reverted') {
       const tx = result.error.details as TxPreview | undefined;
-      if (tx?.from && tx.simulation?.revertReason?.includes('AGR_SIGNER_MUST_SIGN')) {
-        result = await agreementRequired(tx, addresses?.agreement, Boolean(manifestFlag));
+      if (tx?.decoded && tx.simulation && tx.policy) {
+        labelPreview(tx, manifest, Object.values(addresses ?? {}));
+        const preview = await withWalletCheck(tx);
+        result.error.details = preview;
+        const reason = tx.simulation.revertReason ?? '';
+        if (tx.from && reason.includes('AGR_SIGNER_MUST_SIGN')) {
+          result = await agreementRequired(preview, addresses?.agreement, Boolean(manifestFlag));
+        } else if (tx.from && collateralRevert(reason)) {
+          result = collateralRequired(preview, manifestFlag);
+        }
       }
     }
     if (result.ok && result.data && typeof result.data === 'object' && 'decoded' in result.data && 'simulation' in result.data && 'policy' in result.data) {
-      const tx = withConfirmationPhrase(result.data as TxPreview);
+      const tx = await withWalletCheck(withConfirmationPhrase(result.data as TxPreview));
       result.data = tx;
-      const allowlistedForPreview = addresses && isAllowlistedWriteTarget(tx.to, Object.values(addresses));
-      if (manifest) tx.deployment = manifest.label;
-      if (allowlistedForPreview) {
-        tx.policy.checks = tx.policy.checks.map(check => check.name === 'allowlisted-target'
-          ? { ...check, status: 'pass', detail: 'Target is allowlisted.' }
-          : check);
-      }
-      tx.deployment ??= tx.chainId === 100 ? 'production' : tx.chainId === 10200 ? 'test-dao' : 'local-fork';
+      const allowlistedForPreview = labelPreview(tx, manifest, Object.values(addresses ?? {}));
       if (dispatch.toolName === 'onehive_honey_approveTx' && flagString(flags, 'fundingIntent')) {
         tx.fundingIntent = JSON.parse(flagString(flags, 'fundingIntent')!);
       }
@@ -521,8 +582,11 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
           tx.decoded.humanSummary += `${checked.presentation ? ` ${checked.presentation}.` : ''} Account ${checked.from}; deployment ${checked.deployment}; ${checked.contract} ${checked.to}; simulation succeeded at block ${checked.simulation.blockNumber} (${checked.simulation.blockHash}).`;
         } catch (error) {
           const detail = error instanceof Error ? error.message : 'Shared transaction check failed.';
-          if (tx.from && detail.includes('AGR_SIGNER_MUST_SIGN')) {
-            result = await agreementRequired(tx, addresses?.agreement, Boolean(manifestFlag));
+          if (tx.from && (detail.includes('AGR_SIGNER_MUST_SIGN') || collateralRevert(detail))) {
+            tx.simulation = { status: 'revert', revertReason: detail };
+            result = detail.includes('AGR_SIGNER_MUST_SIGN')
+              ? await agreementRequired(tx, addresses?.agreement, Boolean(manifestFlag))
+              : collateralRequired(tx, manifestFlag);
           } else {
             tx.policy.checks = [...tx.policy.checks, { name: 'shared-transaction-check', status: 'fail', detail }];
           }
@@ -549,7 +613,7 @@ export function helpText(): string {
 Areas:
   tool <onehive_tool_name> [json]           Dispatch a raw active onehive_* tool.
   submit [preview.json] --confirm PHRASE    Confirmation-gated WalletConnect/keystore/signer handoff.
-  walletconnect pair|sessions              Persistent WalletConnect pairing/session store.
+  walletconnect pair|sessions|disconnect [--topic TOPIC]              Persistent WalletConnect pairing/session store.
   keystore list|generate|import|show-policy|default-policy Encrypted local keystore metadata and setup.
   signer start|stop|status                 Manage local honey-signer listener.
   token quote|approve|buy|sell|swap         Honey token quotes and previews.
@@ -558,6 +622,7 @@ Areas:
   activity retrieve
   decisions list|get|show|create|vote|execute
   disputes sign|show|challenge|settle|dispute|evidence|close
+  disputes collateral --from ACCOUNT [--app conviction|decision] [--chain ID] [--manifest PATH] [--prepare]
   disputes status [--proposal ID | --vote ID] [--chain ID] [--agreement ADDRESS] [--adapter ADDRESS]
     Read the current Agreement setting. Supply a Conviction proposal or Decision vote for its saved setting and latest challenge.
     --adapter identifies the Honey Agreement adapter for dispute details.
