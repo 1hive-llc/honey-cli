@@ -35,18 +35,21 @@ function missingDeployment(...addressVariables: string[]): never {
   throw new Error(`Configure the Honey app's DAO with HONEY_SIGNER_MANIFEST or ${addressVariables.join(' and ')} before reading chain state.`);
 }
 
+// Shown when the CLI cannot read the account's Agreement state. The link still
+// works: the app reads the same state and lists the steps before any signature.
+export const unreadProposalSteps = ['The Honey app lists the approval steps for this account', 'Create the proposal'];
+
 export async function proposalSteps(request: HoneyRequest): Promise<string[]> {
-  const chainId = supportedChain(request.chainId);
-  const manifest = await selectedManifest(chainId);
+  const chainId = request.chainId;
+  if (chainId !== 100 && chainId !== 10200 && chainId !== 31337) return unreadProposalSteps;
+  const manifest = await selectedManifest(chainId).catch(() => undefined);
   if (!manifest && (!addressFromEnv('ONEHIVE_CONVICTION_VOTING') || !addressFromEnv('ONEHIVE_AGREEMENT'))) {
-    missingDeployment('ONEHIVE_CONVICTION_VOTING', 'ONEHIVE_AGREEMENT');
+    return unreadProposalSteps;
   }
   const result = await readAgreementCollateral({
     app: 'conviction', chainId, from: request.account, prepare: false, includeAgreement: true
-  }, manifest);
-  if (!result.ok || !result.data) {
-    throw new Error('Could not read Agreement collateral. Check the app deployment, RPC endpoint, and signer account.');
-  }
+  }, manifest).catch(() => undefined);
+  if (!result?.ok || !result.data) return unreadProposalSteps;
   const { balanceShortfall, needsSigning, steps, symbol } = result.data;
   if (balanceShortfall !== '0') {
     throw new Error(`The signer needs ${balanceShortfall} more ${symbol} for Agreement collateral. Fund the signer account and retry.`);

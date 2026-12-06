@@ -186,6 +186,15 @@ it('reads Agreement signature and collateral at one block and lists the ordered 
   });
 });
 
+it('still prepares a proposal link when chain state cannot be read', async () => {
+  vi.spyOn(chain, 'createChainClientFromEnv').mockReturnValue({
+    getChainId: async () => 100, getBlockNumber: async () => { throw new Error('offline'); }, readContract: async () => { throw new Error('offline'); }
+  } as unknown as chain.ChainClient);
+  const result = await cli('link', 'proposal.create', '--from', account, '--title', 'Fixture signaling proposal', '--link', 'https://example.org/forum/1', '--amount', '0', '--json');
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).steps).toEqual(['The Honey app lists the approval steps for this account', 'Create the proposal']);
+});
+
 it('checks proposal events by title and signer and reports the matching transaction', async () => {
   const readContract = vi.fn(async () => 10n);
   const getLogs = vi.fn(async () => [
