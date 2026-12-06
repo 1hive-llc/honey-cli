@@ -277,6 +277,9 @@ function isWalletConnectRejection(error: unknown): boolean {
 const disconnectedReason = { code: 6000, message: 'User disconnected.' };
 const disconnectedMessage = 'The wallet closed the connection without sending anything. Pair again with honey walletconnect pair.';
 const deadSessionMessage = 'The WalletConnect session is no longer live. Pair again with honey walletconnect pair.';
+const unreachableMessage = 'The wallet did not answer. Open the wallet app, then try again. The pairing is kept.';
+const walletConnectTimeoutMessage = 'WalletConnect session timed out.';
+const pingTimeoutMs = 15000;
 
 function isWalletConnectDisconnect(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -284,11 +287,11 @@ function isWalletConnectDisconnect(error: unknown): boolean {
     || ('message' in error && typeof error.message === 'string' && /^user disconnected[.!]?$/i.test(error.message.trim()));
 }
 
-async function withWalletConnectTimeout<T>(operation: Promise<T>): Promise<T> {
+async function withWalletConnectTimeout<T>(operation: Promise<T>, ms = 3000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([operation, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('WalletConnect session timed out.')), 3000);
+      timer = setTimeout(() => reject(new Error(walletConnectTimeoutMessage)), ms);
     })]);
   } finally {
     clearTimeout(timer);
@@ -603,8 +606,12 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
     if (session) {
       try {
         if (!wc.ping) throw new Error('WalletConnect ping is unavailable.');
-        await withWalletConnectTimeout(wc.ping({ topic: session.topic }));
-      } catch {
+        await withWalletConnectTimeout(wc.ping({ topic: session.topic }), pingTimeoutMs);
+      } catch (error) {
+        // A wallet app in the background may not answer; keep the pairing so it needn't be scanned again.
+        if (error instanceof Error && error.message === walletConnectTimeoutMessage) {
+          return fail('walletconnect_unreachable', unreachableMessage, undefined, false);
+        }
         await removeWalletConnectSession(wc, session.topic, false);
         return fail('walletconnect_disconnected', deadSessionMessage, undefined, false);
       }

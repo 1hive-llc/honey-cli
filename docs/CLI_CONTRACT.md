@@ -78,6 +78,7 @@ function selector, native value, token amount and spender where applicable, and
 - `honey disputes ...` — Agreement and Disputes challenge, evidence, settlement, dispute and close flows.
 - `honey disputes collateral --from ACCOUNT [--app conviction|decision] [--chain ID] [--manifest PATH] [--prepare]` — Read the Agreement collateral plan. With `--prepare --json`, `data.previews` contains the ordered unsigned transactions. Submit each entry only after the previous one confirms.
 - `honey walletconnect disconnect [--topic TOPIC]` — Disconnect one saved wallet session by topic, or disconnect all saved sessions when the topic is omitted.
+- Before each wallet request the CLI pings the saved session. If the wallet does not answer within 15 seconds the request stops with `walletconnect_unreachable` and the pairing is kept; open the wallet app and try again. A session the relay reports as gone is removed and the request stops with `walletconnect_disconnected`.
 - `honey court ...` — court status, heartbeat, staking, keeper, appeal, rewards.
 - `honey keystore ...` — encrypted local keystore metadata/setup.
 - `honey signer ...` — local signer-daemon lifecycle.

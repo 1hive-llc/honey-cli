@@ -569,7 +569,7 @@ describe('WalletConnect session loss', () => {
     });
   });
 
-  it('times out a dead session ping and removes it before sending', async () => {
+  it('keeps the pairing when the wallet does not answer a ping', async () => {
     const wc = walletStore('topic-1');
     const dir = await temporaryFixtureDirectory('wc-dead-');
     const preview = tx();
@@ -581,7 +581,27 @@ describe('WalletConnect session loss', () => {
       walletConnectRequestDir: join(dir, 'requests'), walletConnectClient: wc
     });
     await vi.waitFor(() => expect(wc.ping).toHaveBeenCalledWith({ topic: 'topic-1' }));
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect((await submit).error).toMatchObject({
+      code: 'walletconnect_unreachable', message: 'The wallet did not answer. Open the wallet app, then try again. The pairing is kept.'
+    });
+    expect(wc.request).not.toHaveBeenCalled();
+    expect(getPendingNonce).not.toHaveBeenCalled();
+    expect(wc.session.values.map(session => session.topic)).toEqual(['topic-1']);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('removes a session whose ping fails before sending', async () => {
+    const wc = walletStore('topic-1');
+    const dir = await temporaryFixtureDirectory('wc-dead-');
+    const preview = tx();
+    const getPendingNonce = vi.fn();
+    wc.ping.mockRejectedValue(new Error('Fixture session topic is missing.'));
+    const submit = submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      ...depsFor({ ...fakeClient(), getPendingNonce }), auditLogPath: join(dir, 'audit.log'),
+      walletConnectRequestDir: join(dir, 'requests'), walletConnectClient: wc
+    });
+    await vi.waitFor(() => expect(wc.ping).toHaveBeenCalledWith({ topic: 'topic-1' }));
     expect((await submit).error).toMatchObject({
       code: 'walletconnect_disconnected', message: 'The WalletConnect session is no longer live. Pair again with honey walletconnect pair.'
     });
