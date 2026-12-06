@@ -1,6 +1,6 @@
 # Honey CLI contract
 
-The CLI supports human output and a stable JSON envelope for scripts and automation.
+The CLI supports human output and stable JSON for scripts and automation.
 
 ## Invocation model
 
@@ -11,12 +11,13 @@ honey <area> <command> [args] --json
 
 - Default output is human-readable and may change for readability.
 - `--json` output is the stable automation surface.
-- Transaction-building commands return unsigned previews unless explicitly routed through `honey submit`.
+- Use `honey request link` when a person needs to sign in Honey. Transaction-building commands return unsigned previews.
+- `honey submit` is an optional signer handoff, including through WalletConnect.
 - `honey submit` accepts a raw `TxPreview`, `{ "tx": ... }`, or a successful `OneHiveToolResult<TxPreview>` from stdin/file.
 
 ## JSON result envelope
 
-All `--json` command output should be a single JSON object using the shared core result shape:
+Most `--json` commands use the shared core result shape below. See [request links](#request-links-v1) for the request commands’ result shapes.
 
 ```ts
 type OneHiveToolResult<T> =
@@ -82,7 +83,53 @@ function selector, native value, token amount and spender where applicable, and
 - `honey court ...` — court status, heartbeat, staking, keeper, appeal, rewards.
 - `honey keystore ...` — encrypted local keystore metadata/setup.
 - `honey signer ...` — local signer-daemon lifecycle.
-- `honey submit ...` — exact-confirmation-gated handoff/submission.
+- `honey request link|check ...` — Honey app signature requests and read-only completion checks.
+- `honey submit ...` — optional exact-confirmation-gated handoff/submission.
+
+## Request links v1
+
+```text
+honey request link <action> --from ACCOUNT [params] [--chain ID] [--expires SECONDS|ISO] [--app-url URL] [--json]
+honey request check <link-or-payload> [--json]
+```
+
+| Action | Parameters |
+| --- | --- |
+| `proposal.create` | `--title TITLE --link URL --amount AMOUNT`. Use `0` for signaling. For funding, the signer is the beneficiary. |
+| `conviction.support` | `--proposal ID --amount AMOUNT` |
+| `conviction.withdraw` | `--proposal ID --amount AMOUNT` |
+| `decision.vote` | `--vote ID --supports yes\|no` |
+
+Specify a lowercase or checksummed signer address. Amounts are decimal strings
+with up to 18 fractional digits. The chain defaults to Gnosis (100). The base
+URL comes from `--app-url`, `HONEY_APP_URL`, or `https://preview.1hive.org` in
+that order. The optional expiry accepts Unix seconds, an ISO date, or an ISO
+timestamp with an explicit timezone.
+
+The fragment has the form `/#/request/PAYLOAD`. The payload is unpadded
+base64url of UTF-8 JSON and is limited to 2048 characters. It carries the
+version, chain, expected account, optional expiry, action, and parameters. Honey
+rebuilds the transaction in its existing preview flow and asks the member to
+approve each required step.
+
+- `link --json` returns `{link, payload, chatSummary, steps}`. Send the
+  summary first and the link second. `steps` is an ordered array of approval
+  descriptions. The app refreshes the proposal plan as the member progresses.
+- `check --json` returns `{done, detail, txHash?}`. A valid check exits zero
+  even when `done` is false. Invalid requests and failed reads exit one and
+  report a plain message on stderr.
+- Proposal links and completion checks read the DAO selected by
+  `HONEY_SIGNER_MANIFEST` and the RPC for the request chain. Without a manifest,
+  set `ONEHIVE_CONVICTION_VOTING` for Conviction requests or
+  `ONEHIVE_DISPUTABLE_VOTING` for Decision checks. Proposal links also require
+  `ONEHIVE_AGREEMENT`. Use the same contracts as the app. The link carries the
+  chain ID, so the CLI relies on this configuration to select the DAO.
+- Proposal creation matches a proposal event from the account with the same
+  title. A withdrawal matches a single event from the account on that proposal
+  for at least the requested amount. These matches include a transaction hash.
+  Support checks the account's current stake against the requested minimum and
+  a Decision check reads the account's current directly cast choice. Matching
+  state or events may predate the link.
 
 ## Proposal forecast
 

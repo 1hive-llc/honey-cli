@@ -24,7 +24,7 @@ const stakingAbi = parseAbi([
   'function getLock(address,address) view returns (uint256,uint256)'
 ]);
 
-const labels = {
+export const collateralStepLabels = {
   'token.approve': 'Approve collateral for the staking pool',
   'agreement.approveAndStake': 'Approve and stake collateral',
   'agreement.stakeCollateral': 'Stake collateral',
@@ -32,8 +32,8 @@ const labels = {
   'agreement.increaseCollateralAllowance': 'Increase the Agreement lock allowance'
 };
 
-type Step = Intent & { kind: keyof typeof labels; amount: string };
-type Input = { chainId: ChainId; from: Address; app: 'conviction' | 'decision'; prepare: boolean };
+type Step = Intent & { kind: keyof typeof collateralStepLabels; amount: string };
+type Input = { chainId: ChainId; from: Address; app: 'conviction' | 'decision'; prepare: boolean; includeAgreement?: boolean };
 
 function plannedSteps(plan: ReturnType<typeof agreementCollateralPlan>, combined: boolean): Step[] {
   const steps: Step[] = [];
@@ -91,7 +91,9 @@ export async function readAgreementCollateral(input: Input, manifest?: { path: s
     const fundingIntent: Intent = app === 'decision'
       ? { kind: 'decision.newVote', executionScript: '0x00000001', context: stringToHex('Agreement collateral check') }
       : { kind: 'conviction.addSignalingProposal', title: 'Agreement collateral check', link: '0x' };
-    let needsSigning = false;
+    let needsSigning = input.includeAgreement
+      ? (await read<[bigint, boolean]>(agreement, agreementAbi, 'getSigner', [from]))[1]
+      : false;
     if (prepare && manifest && steps.length) {
       const { client: publicClient, deployment } = await loadDeploymentBinding(manifest.path, chainId);
       if (deployment.contracts.AgreementStaking?.address.toLowerCase() !== staking.toLowerCase() ||
@@ -101,14 +103,14 @@ export async function readAgreementCollateral(input: Input, manifest?: { path: s
       if (!reader.proposalSequence) throw new Error('Agreement collateral sequence verification is unavailable.');
       const sequence = await reader.proposalSequence(fundingIntent, from, blockNumber);
       needsSigning = sequence.steps[0]?.intent.kind === 'agreement.sign';
-      steps = sequence.steps.flatMap(({ intent }) => Object.hasOwn(labels, intent.kind) ? [intent as Step] : []);
+      steps = sequence.steps.flatMap(({ intent }) => Object.hasOwn(collateralStepLabels, intent.kind) ? [intent as Step] : []);
     }
     const summary = [
       `Agreement collateral for ${app === 'decision' ? 'Decision Voting' : 'Conviction Voting'}`,
       `Required ${quantity(required)}. Staked ${quantity(staked)}. Unlocked ${quantity(unlocked)}. Locked by the Agreement ${quantity(locked)}.`,
       `Stake shortfall ${quantity(plan.stake)}. Agreement lock allowance shortfall ${quantity(plan.manager)}.`,
       ...(missing ? [`Wallet balance is short by ${quantity(missing)}. No previews prepared.`]
-        : steps.length ? steps.map((step, index) => `${index + 1}. ${labels[step.kind]} (${quantity(step.amount)}).`)
+        : steps.length ? steps.map((step, index) => `${index + 1}. ${collateralStepLabels[step.kind]} (${quantity(step.amount)}).`)
           : ['No collateral steps needed.']),
       ...(needsSigning ? ['Sign the current Agreement before submitting these previews.'] : [])
     ].join('\n');
@@ -119,7 +121,7 @@ export async function readAgreementCollateral(input: Input, manifest?: { path: s
         chainId, from, to: built.contract === 'Honey' ? token : staking, data: built.data,
         contractName: built.contract, method: built.method,
         args: step.kind === 'token.approve' ? { amount: step.amount, spender } : { amountWei: step.amount, manager: spender },
-        humanSummary: `${labels[step.kind]} (${quantity(step.amount)}).`
+        humanSummary: `${collateralStepLabels[step.kind]} (${quantity(step.amount)}).`
       });
       tx.fundingIntent = fundingIntent;
       if (manifest) {
@@ -141,6 +143,7 @@ export async function readAgreementCollateral(input: Input, manifest?: { path: s
       required: units(required), staked: units(staked), totalLocked: units(totalLocked), unlocked: units(unlocked), locked: units(locked), managerAllowance: units(managerAllowance),
       walletBalance: units(balance), tokenAllowance: units(tokenAllowance), stakeShortfall: units(plan.stake),
       managerShortfall: units(plan.manager), balanceShortfall: units(missing),
+      ...(input.includeAgreement ? { needsSigning } : {}),
       steps: steps.map(step => ({ kind: step.kind, amount: units(step.amount) })), ...(previews ? { previews } : {})
     });
   } catch (error) {

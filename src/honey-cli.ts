@@ -496,6 +496,11 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
   const stderr = io.stderr ?? processStderr;
   const { positional, flags } = parseArgs(args);
   try {
+    if (positional[0] === 'request') {
+      const { runRequestCli } = await import('./onehive/request-cli.js');
+      stdout.write(`${await runRequestCli(positional.slice(1), flags)}\n`);
+      return 0;
+    }
     if (['gnosis-demo', 'test-dao'].includes(flagString(flags, 'network') ?? '')) throw new CliUsageError('Use --chain ID for deployment selection.');
     if (positional[0] === 'keystore') {
       const result = await runKeystoreCli(positional[1], positional[2], flags, io);
@@ -612,6 +617,7 @@ export function helpText(): string {
 
 Areas:
   tool <onehive_tool_name> [json]           Dispatch a raw active onehive_* tool.
+  request link|check                        Prepare a Honey app signature request or check chain state.
   submit [preview.json] --confirm PHRASE    Confirmation-gated WalletConnect/keystore/signer handoff.
   walletconnect pair|sessions|disconnect [--topic TOPIC]              Persistent WalletConnect pairing/session store.
   keystore list|generate|import|show-policy|default-policy Encrypted local keystore metadata and setup.
@@ -654,7 +660,7 @@ Deployment options:
   Explicit ONEHIVE_* address overrides take precedence.
 
 Safety notes:
-  - Transaction commands build unsigned previews; signing/submission goes through confirmation-gated submit.
+  - Use request links for member signing in Honey. Use confirmation-gated submit for optional signer handoff.
   - Disputes, appeals and Keeper actions can risk collateral or keeper penalties.
   - Keeper commit/reveal secrets must use explicit --salt; --password is rejected because CLI args leak.
   - Keystore passphrases/private keys are never accepted as CLI args; use interactive unlock for signing and stdin for imports.

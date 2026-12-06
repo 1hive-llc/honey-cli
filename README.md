@@ -45,10 +45,34 @@ precedence. Without either setting, previews use the production addresses by
 default. Use the same deployment when preparing Agreement acceptance and
 submitting a preview.
 
-Transaction actions return unsigned previews. Review the sender, target and
-simulation before supplying the exact confirmation phrase to `honey submit`. The signer checks the request
-again and verifies mined receipts. See the [CLI contract](docs/CLI_CONTRACT.md)
-and [signing boundary](docs/SIGNING_BOUNDARY.md).
+### Ask someone to sign
+
+Use a request link when a member needs to sign. Post the `chatSummary` in
+chat, then the `link`. The member opens Honey, connects the requested account,
+reviews the action in the app, and approves each step in their own wallet.
+
+```sh
+honey request link decision.vote --from ACCOUNT --vote 3 --supports yes --json
+honey request link conviction.support --from ACCOUNT --proposal 7 --amount 2.5
+honey request link conviction.withdraw --from ACCOUNT --proposal 7 --amount 1
+honey request link proposal.create --from ACCOUNT --title "A signaling proposal" --link https://example.org/forum/1 --amount 0
+honey request check 'LINK_OR_PAYLOAD' --json
+```
+
+Links default to chain 100 and `https://preview.1hive.org`. Use `--app-url URL`
+or `HONEY_APP_URL` for another app, `--chain ID` for its chain, and
+`--expires SECONDS_OR_ISO` to set a deadline. Amounts are in token units.
+
+Proposal links show the approvals expected from the account's current Agreement
+and collateral position. For these reads and for `request check`, configure
+the RPC and set `HONEY_SIGNER_MANIFEST` to the same DAO used by the app. You can
+also set the relevant contract addresses explicitly. The
+[CLI contract](docs/CLI_CONTRACT.md#request-links-v1) lists the settings and what
+each completion check can establish.
+
+Use `honey submit` for an optional signer handoff from an unsigned transaction
+preview. Review the sender, target, and simulation before supplying the exact
+confirmation phrase. See the [signing boundary](docs/SIGNING_BOUNDARY.md).
 
 ### Agreement collateral
 
@@ -66,7 +90,7 @@ each entry in `data.previews` can be saved as a separate submit preview. Use the
 same manifest, accept the current Agreement if prompted, and wait for each step
 to confirm before submitting the next. Submit checks the live shortfall again.
 
-### WalletConnect
+### Optional WalletConnect handoff
 
 1. Run `honey walletconnect pair --wait` and have the person approve the pairing
    in their wallet. Use `honey walletconnect sessions` to list sessions.
