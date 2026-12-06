@@ -9,7 +9,7 @@ import {
   type HoneySwapTxInput
 } from '@1hive/honey-sdk/onehive/tools/honey';
 import { type TxPreview, addressPattern, uintStringPattern } from '@1hive/honey-sdk/onehive/schemas';
-import type { ToolDefinition } from '../tool-types.js';
+import { governancePreview, type ToolDefinition } from '../tool-types.js';
 import { createChainClientFromEnv } from '../clients/chain.js';
 import { HONEYSWAP } from '../addresses.js';
 import { withConfiguredSender } from '../addresses.js';
@@ -56,7 +56,7 @@ export const honeyApproveTxTool: ToolDefinition<ApprovalInput, TxPreview> = {
     type: 'object', required: ['token', 'amount'], additionalProperties: false,
     properties: { token: { type: 'string', pattern: addressPattern }, spender: { type: 'string', pattern: addressPattern }, amount: { type: 'string', pattern: uintStringPattern }, unlimited: { type: 'boolean' }, unlimitedApprovalConfirmation: { type: 'string' }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } }
   },
-  handler: (input) => buildHoneyApprovalPreview(input)
+  ...governancePreview((input) => buildHoneyApprovalPreview(input))
 };
 
 export const honeySwapTxTool: ToolDefinition<HoneySwapTxInput, TxPreview> = {

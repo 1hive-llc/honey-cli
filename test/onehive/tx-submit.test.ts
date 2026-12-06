@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseAbi, encodeFunctionData } from 'viem';
@@ -12,6 +12,8 @@ import { preflightSubmitPreview } from '../../src/onehive/tools/tx-preflight.js'
 import { simulateTxPreview, submitTxPreview } from '../../src/onehive/tools/tx-submit.js';
 import type { HexAddress, HexData, TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 
+import { runHoneyCli } from '../../src/honey-cli.js';
+import * as oneHive from '../../src/onehive/index.js';
 import { temporaryFixtureDirectory } from '../temp-fixtures.js';
 
 const from = '0x1111111111111111111111111111111111111111' as HexAddress;
@@ -71,6 +73,11 @@ function depsFor(client: ChainClient) {
   return { client, sharedCheck: async (preview: TxPreview) => checkTransaction({ intent: previewIntent(preview, { collateral: target }), from: preview.from!, deployment, gasCap: 100_000n, reader }), receiptCheck: async () => ({ status: 'success' as const, blockNumber: '2', gasUsed: '12345' }) };
 }
 
+const unusedWalletConnectClient = {
+  connect: async () => { throw new Error('unexpected pairing'); },
+  request: async () => { throw new Error('unexpected wallet request'); }
+};
+
 async function auditPath() {
   const dir = await temporaryFixtureDirectory('onehive-audit-');
   return join(dir, 'audit.log');
@@ -78,6 +85,7 @@ async function auditPath() {
 
 describe('transaction simulation and handoff', () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -96,7 +104,7 @@ describe('transaction simulation and handoff', () => {
     expect(simulation.ok).toBe(false);
     expect(simulation.error?.details).toMatchObject({ simulation: { status: 'revert', revertReason: 'eth_call is unavailable.' } });
     const preview = tx();
-    const submission = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(client), auditLogPath: await auditPath() });
+    const submission = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(client), auditLogPath: await auditPath(), walletConnectClient: unusedWalletConnectClient });
     expect(submission.ok).toBe(false);
     expect(submission.error?.code).toBe('policy_blocked');
   });
@@ -177,7 +185,7 @@ describe('transaction simulation and handoff', () => {
   it('blocks when recomputed submit-time simulation reverts despite forged preview success', async () => {
     const path = await auditPath();
     const forged = tx({ simulation: { status: 'success', gasEstimate: '999999' } });
-    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient({ callFails: true })), auditLogPath: path });
+    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient({ callFails: true })), auditLogPath: path, walletConnectClient: unusedWalletConnectClient });
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('policy_blocked');
@@ -187,7 +195,7 @@ describe('transaction simulation and handoff', () => {
   it('blocks forged preview policy checks when calldata selector is not ABI-locked', async () => {
     const path = await auditPath();
     const forged = tx({ data: '0xdeadbeef' as HexData });
-    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient()), auditLogPath: path });
+    const result = await submitTxPreview({ tx: forged, confirmationPhrase: forged.policy.confirmationPhrase!, signerMode: 'walletconnect' }, { ...depsFor(fakeClient()), auditLogPath: path, walletConnectClient: unusedWalletConnectClient });
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('policy_blocked');
@@ -280,6 +288,61 @@ describe('transaction simulation and handoff', () => {
     expect(log).not.toContain(preview.policy.confirmationPhrase);
   });
 
+  it.each([
+    ['EIP-1193 4001', { code: 4001 }],
+    ['WalletConnect 5000', { code: 5000 }],
+    ['SDK User rejected', { message: 'User rejected.' }]
+  ])('records wallet rejection from %s and prints the CLI error', async (_label, rejection) => {
+    const path = await auditPath();
+    const dir = await temporaryFixtureDirectory('onehive-wc-rejected-');
+    const preview = tx();
+    const request = vi.fn(async () => { throw rejection; });
+    vi.spyOn(oneHive, 'submitTxPreview').mockImplementation(input => submitTxPreview(input, {
+      ...depsFor(fakeClient()),
+      auditLogPath: path,
+      walletConnectRequestDir: dir,
+      walletConnectClient: {
+        find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'] } } }],
+        connect: async () => { throw new Error('unexpected pairing'); },
+        request
+      }
+    }));
+
+    let stdout = '';
+    const exit = await runHoneyCli(['submit', '--confirm', preview.policy.confirmationPhrase!, '--walletconnect', '--manifest', 'fixture.json'], {
+      stdin: JSON.stringify(preview),
+      stdout: { write(value: string) { stdout += value; return true; } }
+    });
+
+    expect(exit).toBe(1);
+    expect(stdout).toBe('ERROR onehive_tx_submit\nwalletconnect_rejected: The wallet rejected the request. Nothing was sent.\n');
+    expect(request).toHaveBeenCalledTimes(1);
+    const records = await readdir(dir);
+    expect(records).toHaveLength(1);
+    const record = JSON.parse(await readFile(join(dir, records[0]!), 'utf8'));
+    expect(record).toMatchObject({ status: 'rejected', error: 'The wallet rejected the request. Nothing was sent.' });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
+      status: 'rejected', reason: 'walletconnect_rejected', walletConnectRequestId: record.id
+    });
+  });
+
+  it('requires a WalletConnect project ID before preflight or local writes', async () => {
+    vi.stubEnv('WALLETCONNECT_PROJECT_ID', undefined);
+    const dir = await temporaryFixtureDirectory('onehive-wc-no-config-');
+    const preview = tx();
+    const sharedCheck = vi.fn(depsFor(fakeClient()).sharedCheck);
+    const result = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
+      sharedCheck, auditLogPath: join(dir, 'audit.log'), walletConnectRequestDir: join(dir, 'requests')
+    });
+
+    expect(result.error).toMatchObject({
+      code: 'walletconnect_failed',
+      message: 'WALLETCONNECT_PROJECT_ID is required for real WalletConnect handoff. Create one in Reown/WalletConnect Cloud and set it in .env.'
+    });
+    expect(sharedCheck).not.toHaveBeenCalled();
+    expect(await readdir(dir)).toEqual([]);
+  });
+
   it('blocks automatic resend of ambiguous WalletConnect requests', async () => {
     const path = await auditPath();
     const dir = await temporaryFixtureDirectory('onehive-wc-requests-');
@@ -291,11 +354,16 @@ describe('transaction simulation and handoff', () => {
       walletConnectClient: {
         find: () => [{ topic: 'topic-1', namespaces: { eip155: { accounts: [`eip155:31337:${from}`], methods: ['eth_sendTransaction'], chains: ['eip155:31337'], events: [] } } }],
         connect: async () => { throw new Error('connect should not be called'); },
-        request: async () => { throw new Error('wallet closed before hash was recorded'); }
+        request: async () => { throw new Error('WalletConnect request timed out'); }
       }
     });
     expect(first.ok).toBe(false);
-    expect(first.error?.code).toBe('walletconnect_request_ambiguous');
+    expect(first.error).toMatchObject({
+      code: 'walletconnect_request_ambiguous',
+      message: 'WalletConnect request was sent but no tx hash was recorded. Treating status as ambiguous; check the wallet or chain before retrying.'
+    });
+    const [recordFile] = await readdir(dir);
+    expect(JSON.parse(await readFile(join(dir, recordFile!), 'utf8'))).toMatchObject({ status: 'ambiguous' });
 
     const second = await submitTxPreview({ tx: preview, confirmationPhrase: preview.policy.confirmationPhrase!, signerMode: 'walletconnect' }, {
       auditLogPath: path,

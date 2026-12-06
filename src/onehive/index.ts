@@ -9,6 +9,7 @@ export * from '@1hive/honey-sdk/onehive/schemas';
 export * from './tool-registry.js';
 export * from './tool-types.js';
 export * from './clients/chain.js';
+export { readCurrentAgreementSetting } from './tools/celeste.js';
 export * from '@1hive/honey-sdk/onehive/clients/event-readback';
 export * from './clients/garden.js';
 export * from './clients/tx.js';

@@ -13,19 +13,53 @@ function publicClient(url: string) {
   return createPublicClient({ transport: http(url, { retryCount: 0, fetchOptions: { redirect: 'error' } }) });
 }
 
-export async function loadDeploymentBinding(path: string, chainId: number) {
+async function readDeploymentManifest(path: string, requestedChainId?: number) {
   const input: unknown = JSON.parse(await readFile(path, 'utf8'));
-  if (chainId === 100) {
-    const manifest = parseTestDaoManifest(input);
+  const chainId = requestedChainId ?? (input && typeof input === 'object' && 'chainId' in input ? input.chainId : undefined);
+  if (chainId === 100) return parseTestDaoManifest(input);
+  if (chainId !== 31337) throw new Error('Signing requires a reviewed deployment.');
+  const manifest = parseManifest(input);
+  if (manifest.kind !== 'local-fork') throw new Error('Signing requires a local-fork manifest.');
+  return manifest;
+}
+
+export async function readPreviewDeployment(path: string, chainId?: number) {
+  const manifest = await readDeploymentManifest(path, chainId);
+  if (manifest.kind === 'test-dao') {
+    const { ConvictionVoting, DecisionVoting, Agreement, Honey } = manifest.contracts;
+    if (!ConvictionVoting || !DecisionVoting || !Agreement || !Honey) {
+      throw new Error('The deployment manifest must include Conviction Voting, Decision Voting, Agreement and HNY addresses.');
+    }
+    return {
+      label: manifest.kind,
+      chainId: manifest.chainId,
+      conviction: getAddress(ConvictionVoting.address),
+      decision: getAddress(DecisionVoting.address),
+      agreement: getAddress(Agreement.address),
+      honey: getAddress(Honey.address)
+    };
+  }
+  if (manifest.chainId !== 31337) throw new Error('A local-fork manifest must specify chain 31337.');
+  const c = manifest.contracts;
+  return {
+    chainId: manifest.chainId,
+    label: 'local-fork' as const,
+    conviction: getAddress(c.ConvictionVoting),
+    decision: getAddress(c.DecisionVoting),
+    agreement: getAddress(c.Agreement),
+    honey: getAddress(c.DemoHoney)
+  };
+}
+
+export async function loadDeploymentBinding(path: string, chainId: number) {
+  const manifest = await readDeploymentManifest(path, chainId);
+  if (manifest.kind === 'test-dao') {
     if (!process.env.GNOSIS_RPC_URL) throw new Error('GNOSIS_RPC_URL is required for the configured deployment.');
     const url = validateRpcUrl(process.env.GNOSIS_RPC_URL);
     if (url.protocol !== 'https:') validateRpcUrl(url.href, true);
     const client = publicClient(url.href);
     return { client, deployment: await verifyTestDaoManifest(manifest, testDaoReader(client)) };
   }
-  if (chainId !== 31337) throw new Error('Signing requires a reviewed deployment.');
-  const manifest = parseManifest(input);
-  if (manifest.kind !== 'local-fork') throw new Error('Signing requires a local-fork manifest.');
   const url = validateRpcUrl(manifest.rpcUrl, true).href;
   if (validateRpcUrl(rpcUrlFromEnv(31337), true).href !== url) throw new Error('Signing RPC does not match the local-fork manifest.');
   const client = publicClient(url);
