@@ -11,7 +11,7 @@ import {
   type GovernanceWithdrawTxInput
 } from '@1hive/honey-sdk/onehive/tools/governance';
 import { type TxPreview, addressPattern, fail, ok, uintStringPattern } from '@1hive/honey-sdk/onehive/schemas';
-import type { ToolDefinition } from '../tool-types.js';
+import { governancePreview, type ToolDefinition } from '../tool-types.js';
 import { createChainClientFromEnv } from '../clients/chain.js';
 import { addressFromEnvOrReference, ONEHIVE } from '../addresses.js';
 import { withConfiguredSender } from '../addresses.js';
@@ -66,50 +66,50 @@ export const governanceAddProposalTxTool: ToolDefinition<GovernanceAddProposalTx
       chainId: { enum: [100, 10200, 31337] }
     }
   },
-  async handler(input) {
-    try { return await buildAddProposalPreview(input); }
+  ...governancePreview(async (input, addresses) => {
+    try { return await buildAddProposalPreview(input, addresses); }
     catch (error) { return fail('add_proposal_preview_failed', error instanceof Error ? error.message : 'Failed to build addProposal preview.', undefined, true); }
-  }
+  })
 };
 
 export const governanceStakeTxTool: ToolDefinition<GovernanceStakeTxInput, TxPreview> = {
   name: 'onehive_governance_stakeTx',
   description: 'Build an unsigned stakeToProposal or stakeAllToProposal transaction preview.',
   inputSchema: { type: 'object', required: ['proposalId'], additionalProperties: false, properties: { proposalId: { oneOf: [{ type: 'string' }, { type: 'number' }] }, amountHny: { type: 'string', pattern: uintStringPattern }, all: { type: 'boolean' }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  async handler(input) {
-    try { return await buildProposalTokenPreview(input, 'stake'); }
+  ...governancePreview(async (input, addresses) => {
+    try { return await buildProposalTokenPreview(input, 'stake', addresses); }
     catch (error) { return fail('stake_preview_failed', error instanceof Error ? error.message : 'Failed to build stake preview.', undefined, true); }
-  }
+  })
 };
 
 export const governanceWithdrawTxTool: ToolDefinition<GovernanceWithdrawTxInput, TxPreview> = {
   name: 'onehive_governance_withdrawTx',
   description: 'Build an unsigned withdrawFromProposal or withdrawAllFromProposal transaction preview.',
   inputSchema: { type: 'object', required: ['proposalId'], additionalProperties: false, properties: { proposalId: { oneOf: [{ type: 'string' }, { type: 'number' }] }, amountHny: { type: 'string', pattern: uintStringPattern }, all: { type: 'boolean' }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  async handler(input) {
-    try { return await buildProposalTokenPreview(input, 'withdraw'); }
+  ...governancePreview(async (input, addresses) => {
+    try { return await buildProposalTokenPreview(input, 'withdraw', addresses); }
     catch (error) { return fail('withdraw_preview_failed', error instanceof Error ? error.message : 'Failed to build withdraw preview.', undefined, true); }
-  }
+  })
 };
 
 export const governanceExecuteTxTool: ToolDefinition<GovernanceProposalActionInput, TxPreview> = {
   name: 'onehive_governance_executeTx',
   description: 'Build an unsigned executeProposal transaction preview after state checks.',
   inputSchema: { type: 'object', required: ['proposalId'], additionalProperties: false, properties: { proposalId: { oneOf: [{ type: 'string' }, { type: 'number' }] }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  async handler(input) {
-    try { return await buildProposalActionPreview(input, 'execute'); }
+  ...governancePreview(async (input, addresses) => {
+    try { return await buildProposalActionPreview(input, 'execute', addresses); }
     catch (error) { return fail('execute_preview_failed', error instanceof Error ? error.message : 'Failed to build execute preview.', undefined, true); }
-  }
+  })
 };
 
 export const governanceCancelTxTool: ToolDefinition<GovernanceProposalActionInput, TxPreview> = {
   name: 'onehive_governance_cancelTx',
   description: 'Build an unsigned cancelProposal transaction preview where ABI and permissions allow it.',
   inputSchema: { type: 'object', required: ['proposalId'], additionalProperties: false, properties: { proposalId: { oneOf: [{ type: 'string' }, { type: 'number' }] }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  async handler(input) {
-    try { return await buildProposalActionPreview(input, 'cancel'); }
+  ...governancePreview(async (input, addresses) => {
+    try { return await buildProposalActionPreview(input, 'cancel', addresses); }
     catch (error) { return fail('cancel_preview_failed', error instanceof Error ? error.message : 'Failed to build cancel preview.', undefined, true); }
-  }
+  })
 };
 
 export { ProposalNotFound } from '@1hive/honey-sdk/onehive/tools/governance';

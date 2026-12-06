@@ -4,8 +4,12 @@ import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stdin as processStdin, stdout as processStdout, stderr as processStderr } from 'node:process';
+import type { TxPreview } from '@1hive/honey-sdk/onehive/schemas';
 import {
   ONEHIVE,
+  addressFromEnv,
+  readCurrentAgreementSetting,
+  isAllowlistedWriteTarget,
   buildKeystorePolicyPreset,
   withConfirmationPhrase,
   submitTxPreview,
@@ -418,6 +422,16 @@ function humanSummary(toolName: string, result: OneHiveToolResult<unknown>): str
   return memberCopy(`${lines.join('\n')}\n`);
 }
 
+async function agreementRequired(tx: TxPreview, configuredAgreement: TxPreview['to'] | undefined, explicitManifest: boolean) {
+  const { agreement, settingId } = await readCurrentAgreementSetting(tx.chainId, configuredAgreement);
+  const command = `honey disputes sign ${settingId ?? '<settingId>'} --from ${tx.from} --chain ${tx.chainId}`;
+  const lookup = settingId === undefined
+    ? ` Find the current setting with honey disputes status --chain ${tx.chainId} --agreement ${agreement}.`
+    : '';
+  const manifest = explicitManifest ? '\nInclude the same --manifest PATH when running this command.' : '';
+  return fail('simulation_reverted', `This account must accept the current Agreement before acting.${lookup}\n${command}${manifest}`, tx);
+}
+
 export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<number> {
   if (isCourtRoute(args)) {
     const { runCourtCli } = await import('./kleros-court/cli.js');
@@ -443,7 +457,18 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
     const dispatch = buildDispatch(args, io);
     const tool = getOneHiveTool(dispatch.toolName);
     if (!tool) throw new Error(`Unknown tool ${dispatch.toolName}. Available tools: ${oneHiveTools.map((entry) => entry.name).join(', ')}`);
-    const manifestPath = flagString(flags, 'manifest') ?? process.env.HONEY_SIGNER_MANIFEST;
+    const manifestFlag = flagString(flags, 'manifest');
+    const manifestPath = manifestFlag ?? process.env.HONEY_SIGNER_MANIFEST;
+    const requestedChainId = dispatch.input.chainId;
+    const manifest = manifestPath && tool.prepareWithDeployment
+      ? await (await import('./onehive/shared-policy.js')).readPreviewDeployment(manifestPath, requestedChainId === undefined ? undefined : Number(requestedChainId))
+      : undefined;
+    const addresses = manifest && {
+      conviction: addressFromEnv('ONEHIVE_CONVICTION_VOTING', manifest.conviction),
+      agreement: addressFromEnv('ONEHIVE_AGREEMENT', manifest.agreement),
+      decision: addressFromEnv('ONEHIVE_DISPUTABLE_VOTING', manifest.decision),
+      honey: addressFromEnv('ONEHIVE_HNY', manifest.honey)
+    };
     let result: OneHiveToolResult<unknown>;
     if (dispatch.toolName === 'onehive_honey_proposals_list' && positional[0] === 'proposals' && flags.page !== undefined) {
       const page = flagNumber(flags, 'page');
@@ -460,11 +485,26 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
     } else if (dispatch.toolName === 'onehive_tx_submit' && manifestPath && flags.manifest !== undefined) {
       result = await submitTxPreview(dispatch.input as Parameters<typeof submitTxPreview>[0], { manifestPath });
     } else {
-      result = await tool.handler(dispatch.input);
+      result = manifest && addresses && tool.prepareWithDeployment
+        ? await tool.prepareWithDeployment({ ...dispatch.input, chainId: manifest.chainId }, addresses)
+        : await tool.handler(dispatch.input);
+    }
+    if (result.error?.code === 'simulation_reverted') {
+      const tx = result.error.details as TxPreview | undefined;
+      if (tx?.from && tx.simulation?.revertReason?.includes('AGR_SIGNER_MUST_SIGN')) {
+        result = await agreementRequired(tx, addresses?.agreement, Boolean(manifestFlag));
+      }
     }
     if (result.ok && result.data && typeof result.data === 'object' && 'decoded' in result.data && 'simulation' in result.data && 'policy' in result.data) {
-      const tx = withConfirmationPhrase(result.data as import('@1hive/honey-sdk/onehive/schemas').TxPreview);
+      const tx = withConfirmationPhrase(result.data as TxPreview);
       result.data = tx;
+      const allowlistedForPreview = addresses && isAllowlistedWriteTarget(tx.to, Object.values(addresses));
+      if (manifest) tx.deployment = manifest.label;
+      if (allowlistedForPreview) {
+        tx.policy.checks = tx.policy.checks.map(check => check.name === 'allowlisted-target'
+          ? { ...check, status: 'pass', detail: 'Target is allowlisted.' }
+          : check);
+      }
       tx.deployment ??= tx.chainId === 100 ? 'production' : tx.chainId === 10200 ? 'test-dao' : 'local-fork';
       if (dispatch.toolName === 'onehive_honey_approveTx' && flagString(flags, 'fundingIntent')) {
         tx.fundingIntent = JSON.parse(flagString(flags, 'fundingIntent')!);
@@ -477,10 +517,15 @@ export async function runHoneyCli(args: string[], io: CliIO = {}): Promise<numbe
           const checked = await checkCliPreview(tx, manifestPath);
           tx.deployment = checked.deployment;
           tx.simulation = { status: 'success', gasEstimate: checked.simulation.gas, blockNumber: checked.simulation.blockNumber, blockHash: checked.simulation.blockHash };
-          tx.policy.checks = [{ name: 'shared-transaction-check', status: 'pass', detail: `Checked ${checked.method} on ${checked.deployment} at block ${checked.simulation.blockNumber}.` }];
+          tx.policy.checks = [...(allowlistedForPreview ? tx.policy.checks : []), { name: 'shared-transaction-check', status: 'pass', detail: `Checked ${checked.method} on ${checked.deployment} at block ${checked.simulation.blockNumber}.` }];
           tx.decoded.humanSummary += `${checked.presentation ? ` ${checked.presentation}.` : ''} Account ${checked.from}; deployment ${checked.deployment}; ${checked.contract} ${checked.to}; simulation succeeded at block ${checked.simulation.blockNumber} (${checked.simulation.blockHash}).`;
         } catch (error) {
-          tx.policy.checks = [...tx.policy.checks, { name: 'shared-transaction-check', status: 'fail', detail: error instanceof Error ? error.message : 'Shared transaction check failed.' }];
+          const detail = error instanceof Error ? error.message : 'Shared transaction check failed.';
+          if (tx.from && detail.includes('AGR_SIGNER_MUST_SIGN')) {
+            result = await agreementRequired(tx, addresses?.agreement, Boolean(manifestFlag));
+          } else {
+            tx.policy.checks = [...tx.policy.checks, { name: 'shared-transaction-check', status: 'fail', detail }];
+          }
         }
       }
     }
@@ -538,6 +583,10 @@ Examples:
   honey submit preview.json --keystore --keystore-account LABEL --confirm "<exact confirmation phrase>"
   honey signer start --keystore bot --socket .pi/honey-signer.sock
   honey submit preview.json --signer-daemon --confirm "<exact confirmation phrase>"
+
+Deployment options:
+  --manifest PATH or HONEY_SIGNER_MANIFEST selects deployment addresses for governance previews.
+  Explicit ONEHIVE_* address overrides take precedence.
 
 Safety notes:
   - Transaction commands build unsigned previews; signing/submission goes through confirmation-gated submit.

@@ -86,7 +86,7 @@ type TxDeps = { manifestPath?: string; client?: ChainClient; sharedCheck?: (tx: 
 
 type WalletConnectRequestRecord = {
   id: string;
-  status: 'prepared' | 'request_sent' | 'submitted' | 'ambiguous' | 'failed';
+  status: 'prepared' | 'request_sent' | 'submitted' | 'rejected' | 'ambiguous' | 'failed';
   createdAt: string;
   updatedAt: string;
   tx: ReturnType<typeof redactedTx>;
@@ -257,9 +257,22 @@ function walletConnectStorageInfo(): { storageDatabase: string; storagePrefix: s
   };
 }
 
+const walletConnectSetupMessage = 'WALLETCONNECT_PROJECT_ID is required for real WalletConnect handoff. Create one in Reown/WalletConnect Cloud and set it in .env.';
+
+function walletConnectProjectId(): string | undefined {
+  return process.env.WALLETCONNECT_PROJECT_ID?.trim() || undefined;
+}
+
+function isWalletConnectRejection(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if ('code' in error && (error.code === 4001 || error.code === 5000)) return true;
+  return 'message' in error && typeof error.message === 'string' &&
+    /^user rejected(?: the request)?[.!]?$/i.test(error.message.trim());
+}
+
 async function createWalletConnectClient(): Promise<WalletConnectClient> {
-  const projectId = process.env.WALLETCONNECT_PROJECT_ID;
-  if (!projectId) throw new Error('WALLETCONNECT_PROJECT_ID is required for real WalletConnect handoff. Create one in Reown/WalletConnect Cloud and set it in .env.');
+  const projectId = walletConnectProjectId();
+  if (!projectId) throw new Error(walletConnectSetupMessage);
   const { storageDatabase, storagePrefix } = walletConnectStorageInfo();
   const cacheKey = JSON.stringify({ projectId, storageDatabase, storagePrefix, name: process.env.WALLETCONNECT_CLIENT_NAME ?? 'honey-cli' });
   const cached = getWalletConnectClientCache();
@@ -502,6 +515,7 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
   }
   const ownsWalletConnectClient = !deps.walletConnectClient;
   let wc: WalletConnectClient | undefined;
+  let awaitingWalletResponse = false;
   try {
     wc = deps.walletConnectClient ?? await createWalletConnectClient();
     const topicSession = input.walletConnectSessionTopic && wc.session?.get ? wc.session.get(input.walletConnectSessionTopic) : undefined;
@@ -515,7 +529,9 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
         ...(tx.simulation.gasEstimate ? { gas: decimalToHexQuantity(tx.simulation.gasEstimate) } : {})
       };
       await writeWalletConnectRequest({ id: requestId, status: 'request_sent', createdAt: now.toISOString(), updatedAt: now.toISOString(), tx: redactedTx(tx), request, topic: session.topic }, deps.walletConnectRequestDir);
+      awaitingWalletResponse = true;
       const txHash = await wc.request<string>({ topic: session.topic, chainId: caip2(tx.chainId), request: { method: 'eth_sendTransaction', params: [request] } });
+      awaitingWalletResponse = false;
       const recordPath = await updateWalletConnectRequest(requestId, { status: 'submitted', txHash, topic: session.topic }, deps.walletConnectRequestDir);
       const auditLogPath = await appendAudit({ ...auditBase, status: 'submitted', mode: 'walletconnect', txHash, walletConnectSessionTopic: session.topic, walletConnectRequestId: requestId, walletConnectRequestPath: recordPath, handoff: { ...handoff, data: `[${tx.data.length} chars]` } }, deps.auditLogPath);
       const result = ok({ ...output, status: 'submitted' as const, txHash, walletConnectSessionTopic: session.topic, walletConnectRequestId: requestId, auditLogPath }, ['Transaction request was sent to the connected WalletConnect wallet for user review/signing. The agent did not sign with a private key.']);
@@ -545,6 +561,13 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
     };
     await closeWalletConnectClient(wc, ownsWalletConnectClient);
   } catch (error) {
+    if (awaitingWalletResponse && isWalletConnectRejection(error)) {
+      const message = 'The wallet rejected the request. Nothing was sent.';
+      const recordPath = await updateWalletConnectRequest(requestId, { status: 'rejected', error: message }, deps.walletConnectRequestDir);
+      const auditLogPath = await appendAudit({ ...auditBase, status: 'rejected', reason: 'walletconnect_rejected', walletConnectRequestId: requestId, walletConnectRequestPath: recordPath }, deps.auditLogPath);
+      await closeWalletConnectClient(wc, ownsWalletConnectClient);
+      return fail('walletconnect_rejected', message, { auditLogPath, walletConnectRequestId: requestId, recordPath }, false);
+    }
     const existingAfterError = await readWalletConnectRequest(requestId, deps.walletConnectRequestDir);
     const postRequestFailure = existingAfterError?.status === 'request_sent';
     const recordPath = await updateWalletConnectRequest(requestId, { status: postRequestFailure ? 'ambiguous' : 'failed', error: error instanceof Error ? error.message : 'Failed to create WalletConnect handoff.' }, deps.walletConnectRequestDir);
@@ -558,6 +581,9 @@ async function submitWithWalletConnect(tx: TxPreview, input: TxSubmitInput, deps
 
 export async function submitTxPreview(input: TxSubmitInput, deps: TxDeps = {}): Promise<OneHiveToolResult<TxSubmitOutput>> {
   const signerMode = input.signerMode ?? 'safe';
+  if (signerMode === 'walletconnect' && !deps.walletConnectClient && !walletConnectProjectId()) {
+    return fail('walletconnect_failed', walletConnectSetupMessage);
+  }
   const now = deps.now ?? new Date();
   const auditBase = { at: now.toISOString(), tool: 'onehive_tx_submit', mode: signerMode, tx: redactedTx(input.tx) };
   const expectedConfirmationPhrase = generateConfirmationPhrase(input.tx);

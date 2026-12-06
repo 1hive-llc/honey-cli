@@ -11,7 +11,7 @@ import {
   type DecisionVoteTxInput
 } from '@1hive/honey-sdk/onehive/tools/decision';
 import { type ChainId, type TxPreview, addressPattern } from '@1hive/honey-sdk/onehive/schemas';
-import type { ToolDefinition } from '../tool-types.js';
+import { governancePreview, type ToolDefinition } from '../tool-types.js';
 import { createChainClientFromEnv } from '../clients/chain.js';
 import { addressFromEnvOrReference, ONEHIVE } from '../addresses.js';
 import { withConfiguredSender } from '../addresses.js';
@@ -58,19 +58,19 @@ export const decisionNewVoteTxTool: ToolDefinition<DecisionNewVoteInput, TxPrevi
   name: 'onehive_decision_newVoteTx',
   description: 'Build an unsigned Decision/Disputable Voting newVote transaction preview.',
   inputSchema: { type: 'object', required: ['context'], additionalProperties: false, properties: { context: { type: 'string', minLength: 1 }, executionScript: { type: 'string', pattern: '^0x[a-fA-F0-9]*$' }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  handler: (input) => buildDecisionNewVotePreview(input)
+  ...governancePreview((input, addresses) => buildDecisionNewVotePreview(input, addresses))
 };
 
 export const decisionVoteTxTool: ToolDefinition<DecisionVoteTxInput, TxPreview> = {
   name: 'onehive_decision_voteTx',
   description: 'Build an unsigned Decision/Disputable Voting vote transaction preview.',
   inputSchema: { type: 'object', required: ['voteId', 'supports'], additionalProperties: false, properties: { voteId: { oneOf: [{ type: 'string' }, { type: 'number' }] }, supports: { type: 'boolean' }, principal: { type:'string', pattern:addressPattern }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  handler: (input) => buildDecisionCastVotePreview(input)
+  ...governancePreview((input, addresses) => buildDecisionCastVotePreview(input, addresses))
 };
 
 export const decisionExecuteTxTool: ToolDefinition<DecisionExecuteTxInput, TxPreview> = {
   name: 'onehive_decision_executeTx',
   description: 'Build an unsigned Decision/Disputable Voting executeVote transaction preview after state checks.',
   inputSchema: { type: 'object', required: ['voteId', 'executionScript'], additionalProperties: false, properties: { voteId: { oneOf: [{ type: 'string' }, { type: 'number' }] }, executionScript: { type: 'string', pattern: '^0x[a-fA-F0-9]*$' }, from: { type: 'string', pattern: addressPattern }, chainId: { enum: [100, 10200, 31337] } } },
-  handler: (input) => buildDecisionExecutePreview(input)
+  ...governancePreview((input, addresses) => buildDecisionExecutePreview(input, addresses))
 };

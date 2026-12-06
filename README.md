@@ -37,9 +37,16 @@ honey token quote --side buy --input 1 --json
 Set RPC and index endpoints as needed using the [starter settings](.env.example)
 and [advanced settings](.env.advanced.example). For a reviewed deployment index,
 set `HONEY_SUBGRAPH_URL` and use `honey proposals list --page N --chain ID
---manifest PATH`. Transaction actions return
-unsigned previews. Review the sender, target and simulation before supplying
-the exact confirmation phrase to `honey submit`. The signer checks the request
+--manifest PATH`. For governance previews, pass `--manifest PATH` or set
+`HONEY_SIGNER_MANIFEST` to use the deployment's Conviction Voting, Agreement,
+Decision Voting and HNY addresses. The manifest also supplies the chain when
+`--chain` is omitted. Explicit `ONEHIVE_*` address overrides take
+precedence. Without either setting, previews use the production addresses by
+default. Use the same deployment when preparing Agreement acceptance and
+submitting a preview.
+
+Transaction actions return unsigned previews. Review the sender, target and
+simulation before supplying the exact confirmation phrase to `honey submit`. The signer checks the request
 again and verifies mined receipts. See the [CLI contract](docs/CLI_CONTRACT.md)
 and [signing boundary](docs/SIGNING_BOUNDARY.md).
 
